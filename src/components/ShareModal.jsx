@@ -1,10 +1,12 @@
-import React, { useState } from 'react';
-import { X, Copy, Check, Share2, ExternalLink } from 'lucide-react';
+import React, { useState, useRef } from 'react';
+import { X, Copy, Check, Share2, ExternalLink, Download } from 'lucide-react';
 import { QRCodeSVG } from 'qrcode.react';
 import { SocialShareButtons } from './SocialLinks';
 
 export default function ShareModal({ isOpen, onClose, publicUrl, title, amountText = '' }) {
   const [copied, setCopied] = useState(false);
+  const [downloaded, setDownloaded] = useState(false);
+  const qrRef = useRef(null);
 
   if (!isOpen) return null;
 
@@ -12,6 +14,57 @@ export default function ShareModal({ isOpen, onClose, publicUrl, title, amountTe
     navigator.clipboard.writeText(publicUrl);
     setCopied(true);
     setTimeout(() => setCopied(false), 2000);
+  };
+
+  const handleDownloadQr = () => {
+    const svgEl = qrRef.current?.querySelector('svg');
+    if (!svgEl) return;
+
+    const svgData = new XMLSerializer().serializeToString(svgEl);
+    const svgBlob = new Blob([svgData], { type: 'image/svg+xml;charset=utf-8' });
+    const url = URL.createObjectURL(svgBlob);
+
+    const img = new Image();
+    img.onload = () => {
+      const size = 600;
+      const padding = 48;
+      const canvas = document.createElement('canvas');
+      canvas.width = size;
+      canvas.height = size;
+      const ctx = canvas.getContext('2d');
+      if (!ctx) {
+        URL.revokeObjectURL(url);
+        return;
+      }
+
+      // White background with quiet-zone margin for reliable scanning
+      ctx.fillStyle = '#ffffff';
+      ctx.fillRect(0, 0, size, size);
+      ctx.drawImage(img, padding, padding, size - padding * 2, size - padding * 2);
+
+      URL.revokeObjectURL(url);
+
+      const safeTitle = (title || 'giveaway')
+        .toLowerCase()
+        .replace(/[^a-z0-9]+/g, '-')
+        .replace(/^-+|-+$/g, '')
+        .slice(0, 40) || 'giveaway';
+
+      const pngUrl = canvas.toDataURL('image/png');
+      const link = document.createElement('a');
+      link.href = pngUrl;
+      link.download = `sprinkl-${safeTitle}-qrcode.png`;
+      document.body.appendChild(link);
+      link.click();
+      document.body.removeChild(link);
+
+      setDownloaded(true);
+      setTimeout(() => setDownloaded(false), 2000);
+    };
+    img.onerror = () => {
+      URL.revokeObjectURL(url);
+    };
+    img.src = url;
   };
 
   return (
@@ -32,8 +85,30 @@ export default function ShareModal({ isOpen, onClose, publicUrl, title, amountTe
         <p className="text-xs text-slate-500 dark:text-dark-muted mb-4 line-clamp-1">{title}</p>
 
         {/* QR Code Container */}
-        <div className="bg-white p-3.5 rounded-xl inline-block shadow-inner mb-4 border border-slate-100">
-          <QRCodeSVG value={publicUrl} size={150} level="H" includeMargin={false} />
+        <div className="flex flex-col items-center mb-4">
+          <div
+            ref={qrRef}
+            className="bg-white p-3.5 rounded-xl inline-block shadow-inner border border-slate-100"
+          >
+            <QRCodeSVG value={publicUrl} size={150} level="H" includeMargin={false} />
+          </div>
+          <button
+            type="button"
+            onClick={handleDownloadQr}
+            className="mt-2.5 px-3.5 py-1.5 rounded-lg bg-slate-100 dark:bg-slate-800 hover:bg-slate-200 dark:hover:bg-slate-700 text-xs font-semibold text-slate-700 dark:text-slate-200 inline-flex items-center gap-1.5 transition-colors cursor-pointer border border-slate-200 dark:border-dark-border"
+          >
+            {downloaded ? (
+              <>
+                <Check className="w-3.5 h-3.5 text-emerald-500" />
+                <span className="text-emerald-600 dark:text-emerald-400">QR Code Downloaded</span>
+              </>
+            ) : (
+              <>
+                <Download className="w-3.5 h-3.5" />
+                <span>Download QR Code</span>
+              </>
+            )}
+          </button>
         </div>
 
         {/* Direct Social Media Sharing */}
