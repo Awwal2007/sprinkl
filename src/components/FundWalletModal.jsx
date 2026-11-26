@@ -1,6 +1,8 @@
-import React, { useState, useEffect } from 'react';
+import React, { useState, useEffect, useRef } from 'react';
 import { X, Building2, Copy, Check, Coins, AlertCircle, ExternalLink, RefreshCw, Clock, ShieldAlert, ArrowUpRight, CheckCircle2 } from 'lucide-react';
+import confetti from 'canvas-confetti';
 import api from '../api/client';
+import socket from '../lib/socket';
 
 export default function FundWalletModal({
   isOpen,
@@ -29,10 +31,73 @@ export default function FundWalletModal({
   const [msg, setMsg] = useState(null);
   const [localDva, setLocalDva] = useState(dva);
   const [nowpaymentsInvoice, setNowpaymentsInvoice] = useState(null);
+  const [isCompleted, setIsCompleted] = useState(false);
+  const [completedDetails, setCompletedDetails] = useState(null);
+  const closeTimerRef = useRef(null);
+
+  const handleCloseModal = () => {
+    if (closeTimerRef.current) {
+      clearTimeout(closeTimerRef.current);
+      closeTimerRef.current = null;
+    }
+    setIsCompleted(false);
+    setCompletedDetails(null);
+    setNowpaymentsInvoice(null);
+    setMsg(null);
+    onClose();
+  };
+
+  const handleCompletePayment = (amount) => {
+    if (isCompleted) return;
+    setIsCompleted(true);
+    const resolvedAmount = amount || nowpaymentsInvoice?.amount || usdtAmount || 0;
+    setCompletedDetails({
+      amount: resolvedAmount,
+      network: nowpaymentsInvoice?.network || selectedChain,
+    });
+    // Automatically close the QR code view
+    setNowpaymentsInvoice(null);
+    setMsg(null);
+
+    // Refresh host balance in background
+    if (typeof onFunded === 'function') {
+      onFunded();
+    }
+
+    try {
+      confetti({
+        particleCount: 75,
+        spread: 65,
+        origin: { y: 0.55 },
+      });
+    } catch {
+      // Safe fallback if confetti is unavailable
+    }
+
+    // Automatically close the fund modal after 2.5 seconds
+    if (closeTimerRef.current) clearTimeout(closeTimerRef.current);
+    closeTimerRef.current = setTimeout(() => {
+      handleCloseModal();
+    }, 2500);
+  };
+
+  // Real-time socket listener for instant deposit confirmation
+  useEffect(() => {
+    if (!isOpen) return;
+
+    const onCryptoDepositCompleted = (data) => {
+      handleCompletePayment(data?.amount);
+    };
+
+    socket.on('crypto_deposit_completed', onCryptoDepositCompleted);
+    return () => {
+      socket.off('crypto_deposit_completed', onCryptoDepositCompleted);
+    };
+  }, [isOpen, nowpaymentsInvoice, isCompleted]);
 
   // Auto-poll NOWPayments status while invoice is open
   useEffect(() => {
-    if (!nowpaymentsInvoice?.trackId || !isOpen) return;
+    if (!nowpaymentsInvoice?.trackId || !isOpen || isCompleted) return;
 
     let isMounted = true;
     const interval = setInterval(async () => {
@@ -41,25 +106,21 @@ export default function FundWalletModal({
           trackId: nowpaymentsInvoice.trackId,
         });
         if (isMounted && res.data?.credited) {
-          setMsg({
-            type: 'success',
-            text: res.data.message || `Deposit confirmed! $${res.data.amount} USDT has been credited to your wallet.`,
-          });
-          onFunded();
+          handleCompletePayment(res.data.amount);
         }
       } catch (e) {
         // silent background check
       }
-    }, 5000);
+    }, 3500);
 
     return () => {
       isMounted = false;
       clearInterval(interval);
     };
-  }, [nowpaymentsInvoice?.trackId, isOpen]);
+  }, [nowpaymentsInvoice?.trackId, isOpen, isCompleted]);
 
   const handleManualCheckStatus = async () => {
-    if (!nowpaymentsInvoice?.trackId) return;
+    if (!nowpaymentsInvoice?.trackId || isCompleted) return;
     try {
       setCheckingStatus(true);
       setMsg(null);
@@ -67,11 +128,7 @@ export default function FundWalletModal({
         trackId: nowpaymentsInvoice.trackId,
       });
       if (res.data?.credited) {
-        setMsg({
-          type: 'success',
-          text: res.data.message || `Deposit confirmed! $${res.data.amount} USDT has been credited to your wallet.`,
-        });
-        onFunded();
+        handleCompletePayment(res.data.amount);
       } else {
         setMsg({
           type: 'error',
@@ -184,16 +241,62 @@ export default function FundWalletModal({
     <div className="fixed inset-0 z-50 bg-black/70 backdrop-blur-sm flex items-end sm:items-center justify-center p-0 sm:p-4">
       <div className="bg-white dark:bg-dark-card border border-slate-200 dark:border-dark-border rounded-t-3xl sm:rounded-2xl max-w-md w-full p-5 sm:p-6 shadow-2xl relative max-h-[90vh] overflow-y-auto">
         <button
-          onClick={onClose}
+          onClick={handleCloseModal}
           className="absolute top-4 right-4 text-slate-400 hover:text-slate-700 dark:hover:text-white p-1.5 rounded-lg hover:bg-slate-100 dark:hover:bg-slate-800 transition-colors"
         >
           <X className="w-5 h-5" />
         </button>
 
-        <h3 className="text-xl font-bold text-slate-900 dark:text-white mb-1">Fund Your Wallet</h3>
-        <p className="text-xs text-slate-500 dark:text-dark-muted mb-5">
-          Top up your host balance to start creating giveaways.
-        </p>
+        {isCompleted ? (
+          <div className="py-8 px-2 text-center space-y-5 animate-in fade-in zoom-in-95 duration-200">
+            {/* Animated Check Icon */}
+            <div className="relative mx-auto w-20 h-20 flex items-center justify-center">
+              <div className="absolute inset-0 bg-emerald-500/20 rounded-full animate-ping" />
+              <div className="w-20 h-20 bg-emerald-500/15 border-2 border-emerald-500 rounded-full flex items-center justify-center text-emerald-500 shadow-xl shadow-emerald-500/20">
+                <CheckCircle2 className="w-12 h-12 text-emerald-500 animate-in zoom-in" />
+              </div>
+            </div>
+
+            <div className="space-y-2">
+              <span className="inline-flex items-center gap-1.5 px-3 py-1 rounded-full text-xs font-black uppercase tracking-wider bg-emerald-500/15 text-emerald-600 dark:text-emerald-400 border border-emerald-500/30">
+                <Check className="w-3.5 h-3.5 stroke-[3]" />
+                Completed
+              </span>
+              <h3 className="text-2xl font-black text-slate-900 dark:text-white">
+                Payment Completed!
+              </h3>
+              <p className="text-sm text-slate-600 dark:text-slate-300 font-medium">
+                <span className="font-bold text-emerald-600 dark:text-brand-400 font-mono text-base">
+                  ${parseFloat(completedDetails?.amount || usdtAmount || 0).toFixed(2)} USDT
+                </span>{' '}
+                has been successfully credited to your wallet balance.
+              </p>
+            </div>
+
+            {/* Auto-closing progress indicator */}
+            <div className="pt-2 max-w-xs mx-auto">
+              <div className="w-full bg-slate-100 dark:bg-dark-bg h-1.5 rounded-full overflow-hidden border border-slate-200 dark:border-dark-border">
+                <div className="bg-emerald-500 h-full w-full animate-pulse" />
+              </div>
+              <p className="text-[11px] text-slate-400 dark:text-dark-muted mt-2">
+                Closing payment window automatically...
+              </p>
+            </div>
+
+            <button
+              type="button"
+              onClick={handleCloseModal}
+              className="mt-2 px-6 py-2.5 bg-brand-500 hover:bg-brand-600 text-slate-950 font-bold text-xs rounded-xl transition-all shadow-md shadow-brand-500/20"
+            >
+              Done &amp; Close
+            </button>
+          </div>
+        ) : (
+          <>
+            <h3 className="text-xl font-bold text-slate-900 dark:text-white mb-1">Fund Your Wallet</h3>
+            <p className="text-xs text-slate-500 dark:text-dark-muted mb-5">
+              Top up your host balance to start creating giveaways.
+            </p>
 
         {/* Currency Toggle */}
         <div className="grid grid-cols-2 gap-2 bg-slate-100 dark:bg-dark-bg p-1 rounded-xl border border-slate-200 dark:border-dark-border mb-5">
@@ -587,7 +690,7 @@ export default function FundWalletModal({
                     type="button"
                     onClick={() => {
                       onFunded();
-                      onClose();
+                      handleCloseModal();
                     }}
                     className="px-4 py-2 bg-brand-500 hover:bg-brand-600 text-slate-950 font-bold text-xs rounded-xl transition-all"
                   >
@@ -597,6 +700,8 @@ export default function FundWalletModal({
               </div>
             )}
           </div>
+        )}
+          </>
         )}
       </div>
     </div>
