@@ -15,6 +15,7 @@ import VerifyEmailPage from './pages/VerifyEmailPage';
 import PrivacyPolicyPage from './pages/PrivacyPolicyPage';
 import NotificationCenter from './components/NotificationCenter';
 import SupportChatWidget from './components/SupportChatWidget';
+import PwaInstallPrompt from './components/PwaInstallPrompt';
 import { useAuthStore } from './store/useAuthStore';
 import { identifyUser, pingUser } from './lib/socket';
 import api from './api/client';
@@ -142,6 +143,7 @@ export default function App() {
     <>
       <NotificationCenter />
       <SupportChatWidget />
+      <PwaInstallPrompt />
       <Routes>
         <Route path="/" element={<LandingPage />} />
       <Route path="/login" element={<LoginPage />} />

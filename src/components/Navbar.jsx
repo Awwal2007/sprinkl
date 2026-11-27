@@ -15,11 +15,13 @@ import {
   Sun,
   Moon,
   QrCode,
+  Download,
 } from 'lucide-react';
 import ScanQrModal from './ScanQrModal';
 import { useAuthStore } from '../store/useAuthStore';
 import { useSupportStore } from '../store/useSupportStore';
 import { useThemeStore } from '../store/useThemeStore';
+import { usePwaStore } from '../store/usePwaStore';
 import { toast, confirmDialog } from '../store/useNotificationStore';
 import { SprinklSocialBar } from './SocialLinks';
 
@@ -33,6 +35,8 @@ export default function Navbar() {
   const isAuthenticated = Boolean(user && accessToken && user.emailVerified !== false);
   const { openChat } = useSupportStore();
   const { resolvedTheme, toggleTheme } = useThemeStore();
+  const { deferredPrompt, isInstalled, isIOS, promptInstall } = usePwaStore();
+  const canInstallApp = !isInstalled && (Boolean(deferredPrompt) || isIOS);
   const navigate = useNavigate();
   const location = useLocation();
   const [mobileOpen, setMobileOpen] = useState(false);
@@ -236,6 +240,24 @@ export default function Navbar() {
                 <Moon className="w-4 h-4 text-indigo-500 hover:-rotate-12 transition-transform" />
               )}
             </button>
+
+            {/* Install App Button (Desktop — shown only when PWA is installable) */}
+            {canInstallApp && (
+              <button
+                type="button"
+                onClick={async () => {
+                  const res = await promptInstall();
+                  if (res?.outcome === 'accepted') {
+                    toast.success('Sprinkl has been installed to your device!', 'App Installed');
+                  }
+                }}
+                className="px-3.5 py-1.5 rounded-full bg-brand-500/10 hover:bg-brand-500/20 text-emerald-700 dark:text-brand-400 border border-brand-500/30 text-xs font-bold flex items-center gap-1.5 transition-all shadow-sm active:scale-95 cursor-pointer"
+                title="Install Sprinkl App"
+              >
+                <Download className="w-3.5 h-3.5" />
+                <span>Install App</span>
+              </button>
+            )}
 
             {/* Scan QR Button (Desktop) */}
             <button
@@ -651,6 +673,28 @@ export default function Navbar() {
                   </div>
                   <span className="text-[10px] text-slate-400 dark:text-dark-muted">ROI Tool</span>
                 </a>
+
+                {canInstallApp && (
+                  <button
+                    type="button"
+                    onClick={async () => {
+                      setMobileOpen(false);
+                      const res = await promptInstall();
+                      if (res?.outcome === 'accepted') {
+                        toast.success('Sprinkl has been installed to your device!', 'App Installed');
+                      }
+                    }}
+                    className="flex items-center justify-between w-full p-3 rounded-xl bg-brand-500/10 hover:bg-brand-500/20 border border-brand-500/30 text-xs font-bold text-emerald-700 dark:text-brand-400 transition-colors text-left cursor-pointer"
+                  >
+                    <div className="flex items-center gap-2.5">
+                      <Download className="w-4 h-4 text-brand-500" />
+                      <span>Install Sprinkl App</span>
+                    </div>
+                    <span className="text-[10px] font-extrabold uppercase tracking-wider px-1.5 py-0.5 rounded bg-brand-500/20">
+                      PWA
+                    </span>
+                  </button>
+                )}
 
                 <button
                   onClick={handleContactClick}
