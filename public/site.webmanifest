@@ -3,7 +3,7 @@
   "name": "Sprinkl — Automated Giveaways",
   "short_name": "Sprinkl",
   "description": "Nigeria's #1 Automated Cash, Crypto & VTU Airtime Giveaway Platform",
-  "start_url": "/?source=pwa",
+  "start_url": "/dashboard?source=pwa",
   "scope": "/",
   "display": "standalone",
   "display_override": ["window-controls-overlay", "standalone", "minimal-ui"],

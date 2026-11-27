@@ -1,5 +1,5 @@
 import React from 'react';
-import { Routes, Route, Navigate } from 'react-router-dom';
+import { Routes, Route, Navigate, useLocation } from 'react-router-dom';
 import LandingPage from './pages/LandingPage';
 import LoginPage from './pages/LoginPage';
 import SignupPage from './pages/SignupPage';
@@ -117,6 +117,30 @@ function AdminRoute({ children }) {
   return children;
 }
 
+function HomeEntryRoute() {
+  const location = useLocation();
+  const token = useAuthStore((state) => state.accessToken);
+  const refreshToken = useAuthStore((state) => state.refreshToken);
+  const user = useAuthStore((state) => state.user);
+  const isInstalled = usePwaStore((state) => state.isInstalled);
+
+  const isPwaLaunch =
+    isInstalled ||
+    new URLSearchParams(location.search).get('source') === 'pwa' ||
+    (typeof window !== 'undefined' &&
+      (window.matchMedia?.('(display-mode: standalone)').matches ||
+        window.navigator.standalone === true));
+
+  if (isPwaLaunch) {
+    const hasSession =
+      Boolean(token && (isTokenValid(token) || refreshToken)) &&
+      user?.emailVerified !== false;
+    return <Navigate to={hasSession ? '/dashboard' : '/login'} replace />;
+  }
+
+  return <LandingPage />;
+}
+
 export default function App() {
   const token = useAuthStore((state) => state.accessToken);
   const user = useAuthStore((state) => state.user);
@@ -152,7 +176,7 @@ export default function App() {
       <SupportChatWidget />
       <PwaInstallPrompt />
       <Routes>
-        <Route path="/" element={<LandingPage />} />
+        <Route path="/" element={<HomeEntryRoute />} />
       <Route path="/login" element={<LoginPage />} />
       <Route path="/signup" element={<SignupPage />} />
       <Route path="/forgot-password" element={<ForgotPasswordPage />} />
