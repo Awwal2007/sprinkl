@@ -1,5 +1,5 @@
 /* Sprinkl Production Service Worker */
-const CACHE_NAME = 'sprinkl-pwa-v1';
+const CACHE_NAME = 'sprinkl-pwa-v2';
 const OFFLINE_URL = '/offline.html';
 
 const PRECACHE_ASSETS = [
@@ -10,6 +10,8 @@ const PRECACHE_ASSETS = [
   '/favicon.ico',
   '/favicon-192x192.png',
   '/favicon-512x512.png',
+  '/pwa-maskable-192x192.png',
+  '/pwa-maskable-512x512.png',
   '/apple-touch-icon.png',
 ];
 
