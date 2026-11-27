@@ -17,6 +17,7 @@ import NotificationCenter from './components/NotificationCenter';
 import SupportChatWidget from './components/SupportChatWidget';
 import PwaInstallPrompt from './components/PwaInstallPrompt';
 import { useAuthStore } from './store/useAuthStore';
+import { usePwaStore } from './store/usePwaStore';
 import { identifyUser, pingUser } from './lib/socket';
 import api from './api/client';
 
@@ -129,6 +130,12 @@ export default function App() {
 
     // Initial heartbeat
     api.post('/auth/heartbeat').catch(() => {});
+
+    // If user is running the installed PWA, link their authenticated account to this device install record
+    const pwaState = usePwaStore.getState();
+    if (pwaState.isInstalled) {
+      pwaState.trackInstallEvent('standalone_launch', 'sync');
+    }
 
     // Periodic heartbeat every 60s
     const timer = setInterval(() => {

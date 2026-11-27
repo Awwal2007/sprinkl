@@ -246,7 +246,7 @@ export default function Navbar() {
               <button
                 type="button"
                 onClick={async () => {
-                  const res = await promptInstall();
+                  const res = await promptInstall('navbar_button');
                   if (res?.outcome === 'accepted') {
                     toast.success('Sprinkl has been installed to your device!', 'App Installed');
                   }
@@ -679,7 +679,7 @@ export default function Navbar() {
                     type="button"
                     onClick={async () => {
                       setMobileOpen(false);
-                      const res = await promptInstall();
+                      const res = await promptInstall('navbar_button');
                       if (res?.outcome === 'accepted') {
                         toast.success('Sprinkl has been installed to your device!', 'App Installed');
                       }

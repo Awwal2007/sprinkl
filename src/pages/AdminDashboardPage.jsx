@@ -37,11 +37,13 @@ import {
   X,
   UserPlus,
   Plus,
+  Smartphone,
 } from 'lucide-react';
 import api from '../api/client';
 import Navbar from '../components/Navbar';
 import StatusBadge from '../components/StatusBadge';
 import TableSkeleton, { MobileCardSkeleton } from '../components/TableSkeleton';
+import AdminPwaInstallsTab from '../components/AdminPwaInstallsTab';
 import { toast, confirmDialog } from '../store/useNotificationStore';
 import { useAuthStore } from '../store/useAuthStore';
 import socket, { joinAdminRoom } from '../lib/socket';
@@ -426,6 +428,15 @@ export default function AdminDashboardPage() {
     enabled: activeTab === 'kyc',
   });
 
+  // Lightweight PWA installs summary count for the tab badge
+  const { data: pwaBadgeData } = useQuery({
+    queryKey: ['adminPwaInstallsBadge'],
+    queryFn: async () => {
+      const res = await api.get('/admin/pwa-installs', { params: { page: 1, limit: 1 } });
+      return res.data;
+    },
+  });
+
   const handleKycReview = async (userId, action, newThreshold) => {
     const label = action === 'approve' ? 'Approve' : 'Reject';
     const confirmed = await confirmDialog({
@@ -625,6 +636,12 @@ export default function AdminDashboardPage() {
               label: 'Payment Thresholds',
               icon: ShieldAlert,
               badge: kycRequestsData?.requests?.filter((r) => r.kyc?.requestStatus === 'pending')?.length || 0,
+            },
+            {
+              id: 'pwa',
+              label: 'App Installs',
+              icon: Smartphone,
+              badge: pwaBadgeData?.stats?.totalInstalls || 0,
             },
           ].map((tab) => {
             const Icon = tab.icon;
@@ -2477,6 +2494,9 @@ export default function AdminDashboardPage() {
             )}
           </section>
         )}
+
+        {/* ─── TAB: PWA APP INSTALLS ─── */}
+        {activeTab === 'pwa' && <AdminPwaInstallsTab />}
       </main>
 
       {/* ─── ADD ADMINISTRATOR MODAL ─── */}
