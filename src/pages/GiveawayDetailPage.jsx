@@ -1,7 +1,7 @@
 import React, { useState } from 'react';
 import { useParams, Link, useNavigate } from 'react-router-dom';
 import { useQuery } from '@tanstack/react-query';
-import { Gift, ArrowLeft, Share2, Ban, CheckCircle2, Clock, ExternalLink, RotateCcw } from 'lucide-react';
+import { Gift, ArrowLeft, Share2, Ban, CheckCircle2, Clock, ExternalLink, RotateCcw, CalendarClock, Trophy } from 'lucide-react';
 import api from '../api/client';
 import Navbar from '../components/Navbar';
 import ShareModal from '../components/ShareModal';
@@ -94,6 +94,10 @@ export default function GiveawayDetailPage() {
 
   const { giveaway, claims } = data;
   const publicUrl = `${window.location.origin}/g/${giveaway.slug}`;
+  const isScheduled = Boolean(
+    giveaway.status === 'active' && giveaway.startsAt && new Date(giveaway.startsAt) > new Date()
+  );
+  const isTiered = giveaway.payoutMode === 'tiered' && Array.isArray(giveaway.tiers) && giveaway.tiers.length > 0;
 
   const formatCurrency = (amount, currency) => {
     if (currency === 'USDT') return `${(amount / 1000000).toLocaleString()} USDT`;
@@ -165,7 +169,13 @@ export default function GiveawayDetailPage() {
           <div className="flex flex-col gap-4">
             <div>
               <div className="flex items-center gap-2 mb-1 flex-wrap">
-                <StatusBadge status={giveaway.status} />
+                <StatusBadge status={isScheduled ? 'scheduled' : giveaway.status} />
+                {isTiered && (
+                  <span className="text-[10px] font-bold px-2 py-0.5 rounded-full bg-amber-500/10 text-amber-600 dark:text-amber-400 border border-amber-500/20 inline-flex items-center gap-1">
+                    <Trophy className="w-3 h-3" />
+                    Prize Tiers
+                  </span>
+                )}
                 {giveaway.currency === 'AIRTIME' && (
                   <span className="text-[10px] font-bold px-2 py-0.5 rounded-full bg-brand-500/10 text-brand-600 dark:text-brand-400 border border-brand-500/20">
                     📱 VTU Airtime
@@ -175,6 +185,15 @@ export default function GiveawayDetailPage() {
               </div>
               <h1 className="text-xl sm:text-2xl lg:text-3xl font-extrabold text-slate-900 dark:text-white">{giveaway.title}</h1>
               {giveaway.description && <p className="text-xs text-slate-500 dark:text-dark-muted mt-1">{giveaway.description}</p>}
+              {isScheduled && (
+                <div className="mt-2.5 inline-flex items-center gap-2 px-3 py-1.5 rounded-xl bg-indigo-500/10 border border-indigo-500/25 text-indigo-600 dark:text-indigo-400 text-xs font-bold">
+                  <CalendarClock className="w-4 h-4 shrink-0" />
+                  <span>
+                    Scheduled to auto-open on{' '}
+                    {new Date(giveaway.startsAt).toLocaleString([], { dateStyle: 'medium', timeStyle: 'short' })}
+                  </span>
+                </div>
+              )}
             </div>
 
             <div className="flex flex-wrap items-center gap-2">
@@ -221,7 +240,9 @@ export default function GiveawayDetailPage() {
           {/* Stats Grid */}
           <div className="grid grid-cols-2 lg:grid-cols-4 gap-3 pt-4 border-t border-slate-200 dark:border-dark-border">
             <div className="bg-slate-50 dark:bg-dark-bg p-3 sm:p-3.5 rounded-xl border border-slate-200 dark:border-dark-border">
-              <span className="text-[10px] text-slate-500 dark:text-dark-muted uppercase font-semibold">Amount / Person</span>
+              <span className="text-[10px] text-slate-500 dark:text-dark-muted uppercase font-semibold">
+                {isTiered ? 'Top Tier Prize' : 'Amount / Person'}
+              </span>
               <p className="text-base sm:text-lg font-bold text-slate-900 dark:text-white mt-0.5">
                 {formatCurrency(giveaway.amountPerRecipient, giveaway.currency)}
               </p>
@@ -252,6 +273,33 @@ export default function GiveawayDetailPage() {
               </p>
             </div>
           </div>
+
+          {isTiered && (
+            <div className="pt-4 border-t border-slate-200 dark:border-dark-border">
+              <p className="text-[10px] font-bold uppercase tracking-wider text-slate-500 dark:text-dark-muted mb-2.5 flex items-center gap-1.5">
+                <Trophy className="w-3.5 h-3.5 text-amber-500" />
+                Prize Tiers Breakdown
+              </p>
+              <div className="grid grid-cols-1 sm:grid-cols-3 gap-2.5">
+                {giveaway.tiers.map((tier, idx) => (
+                  <div
+                    key={idx}
+                    className="p-3 rounded-xl bg-slate-50 dark:bg-dark-bg border border-slate-200 dark:border-dark-border flex items-center justify-between gap-2"
+                  >
+                    <div>
+                      <p className="text-xs font-bold text-slate-900 dark:text-white">{tier.label}</p>
+                      <p className="text-[10px] text-slate-500 dark:text-dark-muted">
+                        {tier.slots} {tier.slots === 1 ? 'winner' : 'winners'}
+                      </p>
+                    </div>
+                    <span className="text-sm font-black font-mono text-brand-600 dark:text-brand-400">
+                      {formatCurrency(tier.amount, giveaway.currency)}
+                    </span>
+                  </div>
+                ))}
+              </div>
+            </div>
+          )}
         </div>
 
         {/* Real-time Claims Feed */}
@@ -284,10 +332,16 @@ export default function GiveawayDetailPage() {
                         : c.destination.walletAddress}
                     </p>
                     <div className="flex items-center justify-between text-[11px]">
-                      <span className="text-brand-600 dark:text-brand-400 font-mono font-semibold">{c.payoutReference || 'Pending...'}</span>
+                      <span className="font-mono font-bold text-emerald-600 dark:text-emerald-400">
+                        {formatCurrency(c.amount || giveaway.amountPerRecipient, giveaway.currency)}
+                        {c.tierLabel ? ` · ${c.tierLabel}` : ''}
+                      </span>
                       <span className="text-slate-500 dark:text-dark-muted">
                         {new Date(c.createdAt).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })}
                       </span>
+                    </div>
+                    <div className="text-[10px] text-brand-600 dark:text-brand-400 font-mono truncate">
+                      Ref: {c.payoutReference || 'Pending...'}
                     </div>
                   </div>
                 ))}
@@ -299,6 +353,7 @@ export default function GiveawayDetailPage() {
                   <thead>
                     <tr className="border-b border-slate-200 dark:border-dark-border text-[11px] uppercase tracking-wider text-slate-500 dark:text-dark-muted">
                       <th className="py-2.5 px-3">Claimant Name</th>
+                      <th className="py-2.5 px-3">Prize</th>
                       <th className="py-2.5 px-3">Destination</th>
                       <th className="py-2.5 px-3">Status</th>
                       <th className="py-2.5 px-3">Payout Reference</th>
@@ -308,7 +363,19 @@ export default function GiveawayDetailPage() {
                   <tbody className="divide-y divide-slate-200 dark:divide-dark-border text-xs">
                     {claims.map((c) => (
                       <tr key={c._id} className="hover:bg-slate-50/80 dark:hover:bg-slate-800/30">
-                        <td className="py-3 px-3 font-semibold text-slate-900 dark:text-white">{c.claimantName}</td>
+                        <td className="py-3 px-3 font-semibold text-slate-900 dark:text-white">
+                          <div className="flex items-center gap-1.5">
+                            <span>{c.claimantName}</span>
+                            {c.slotRank && isTiered && (
+                              <span className="text-[10px] px-1.5 py-0.5 rounded bg-amber-500/10 text-amber-600 dark:text-amber-400 font-bold">
+                                #{c.slotRank}
+                              </span>
+                            )}
+                          </div>
+                        </td>
+                        <td className="py-3 px-3 font-mono font-bold text-emerald-600 dark:text-emerald-400">
+                          {formatCurrency(c.amount || giveaway.amountPerRecipient, giveaway.currency)}
+                        </td>
                         <td className="py-3 px-3 font-mono text-slate-500 dark:text-dark-muted max-w-[200px] truncate">
                           {c.currency === 'AIRTIME'
                             ? `📱 ${c.destination.network || 'VTU'} - ${c.destination.phoneNumber}`

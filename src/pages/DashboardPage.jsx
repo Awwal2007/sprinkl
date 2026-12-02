@@ -372,6 +372,10 @@ export default function DashboardPage() {
                     <div className="grid gap-4">
                       {paginatedGiveaways.map((g) => {
                         const publicUrl = `${window.location.origin}/g/${g.slug}`;
+                        const isScheduled = Boolean(
+                          g.status === 'active' && g.startsAt && new Date(g.startsAt) > new Date()
+                        );
+                        const isTiered = g.payoutMode === 'tiered' && g.tiers?.length > 0;
                         return (
                           <div
                             key={g._id}
@@ -379,7 +383,12 @@ export default function DashboardPage() {
                           >
                             <div className="space-y-2 min-w-0">
                               <div className="flex flex-wrap items-center gap-2">
-                                <StatusBadge status={g.status} />
+                                <StatusBadge status={isScheduled ? 'scheduled' : g.status} />
+                                {isTiered && (
+                                  <span className="text-[10px] font-bold px-2 py-0.5 rounded-full bg-amber-500/10 text-amber-600 dark:text-amber-400 border border-amber-500/20">
+                                    🏆 Prize Tiers
+                                  </span>
+                                )}
                                 {g.currency === 'AIRTIME' && (
                                   <span className="text-[10px] font-bold px-2 py-0.5 rounded-full bg-brand-500/10 text-brand-600 dark:text-brand-400 border border-brand-500/20">
                                     📱 VTU Airtime
@@ -391,9 +400,11 @@ export default function DashboardPage() {
                               </div>
                               <div className="flex flex-wrap items-center gap-x-3 gap-y-1 text-xs text-slate-500 dark:text-dark-muted">
                                 <span className="whitespace-nowrap">
-                                  Amount:{' '}
+                                  {isTiered ? 'Pool:' : 'Amount:'}{' '}
                                   <strong className="text-slate-800 dark:text-slate-200">
-                                    {formatCurrency(g.amountPerRecipient, g.currency)} / person
+                                    {isTiered
+                                      ? `${formatCurrency(g.totalReservedAmount, g.currency)} (${g.tiers.length} tiers)`
+                                      : `${formatCurrency(g.amountPerRecipient, g.currency)} / person`}
                                   </strong>
                                 </span>
                                 <span className="hidden sm:inline text-slate-400 dark:text-slate-600">•</span>
@@ -403,6 +414,14 @@ export default function DashboardPage() {
                                     {g.slotsClaimed} / {g.totalSlots} claimed
                                   </strong>
                                 </span>
+                                {isScheduled && (
+                                  <>
+                                    <span className="hidden sm:inline text-slate-400 dark:text-slate-600">•</span>
+                                    <span className="whitespace-nowrap text-indigo-600 dark:text-indigo-400 font-semibold">
+                                      Drops {new Date(g.startsAt).toLocaleString([], { dateStyle: 'short', timeStyle: 'short' })}
+                                    </span>
+                                  </>
+                                )}
                               </div>
                             </div>
 

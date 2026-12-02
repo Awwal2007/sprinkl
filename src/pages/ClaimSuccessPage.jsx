@@ -1,7 +1,7 @@
 import React, { useEffect, useState } from 'react';
 import { useParams, useLocation, useNavigate, Link } from 'react-router-dom';
 import confetti from 'canvas-confetti';
-import { CheckCircle2, Clock, Share2, Sparkles, ArrowLeft, ExternalLink, Gift, ArrowRight, Copy, Check, RotateCcw, AlertTriangle, AlertCircle } from 'lucide-react';
+import { CheckCircle2, Clock, Share2, Sparkles, ArrowLeft, ExternalLink, Gift, ArrowRight, Copy, Check, RotateCcw, AlertTriangle, AlertCircle, Star, MessageSquareHeart, Trophy, Send } from 'lucide-react';
 import api from '../api/client';
 import StatusBadge from '../components/StatusBadge';
 import SEO from '../components/SEO';
@@ -14,6 +14,71 @@ export default function ClaimSuccessPage() {
 
   const [claim, setClaim] = useState(location.state?.claim || null);
   const [copiedRef, setCopiedRef] = useState(false);
+
+  // Post-claim feedback / testimony state
+  const [rating, setRating] = useState(5);
+  const [hoverRating, setHoverRating] = useState(0);
+  const [authorName, setAuthorName] = useState('');
+  const [authorHandle, setAuthorHandle] = useState('');
+  const [feedbackMsg, setFeedbackMsg] = useState('');
+  const [submittingFeedback, setSubmittingFeedback] = useState(false);
+  const [feedbackError, setFeedbackError] = useState(null);
+  const [feedbackSubmitted, setFeedbackSubmitted] = useState(false);
+
+  // Check if feedback was already submitted for this claim
+  useEffect(() => {
+    if (!claimId) return;
+    api
+      .get(`/feedback/claim/${claimId}`)
+      .then((res) => {
+        if (res.data?.submitted) {
+          setFeedbackSubmitted(true);
+        }
+      })
+      .catch(() => {});
+  }, [claimId]);
+
+  // Pre-fill display name cleanly from claim when loaded
+  useEffect(() => {
+    if (!authorName && claim?.claimantName && !claim.claimantName.includes('Winner') && !claim.claimantName.includes('Claimant')) {
+      const parts = claim.claimantName.trim().split(/\s+/);
+      const formatted =
+        parts.length >= 2
+          ? `${parts[0][0]}${parts[0].slice(1).toLowerCase()} ${parts[1][0].toUpperCase()}.`
+          : parts[0];
+      setAuthorName(formatted);
+    }
+  }, [claim?.claimantName, authorName]);
+
+  const handleFeedbackSubmit = async (e) => {
+    e.preventDefault();
+    setFeedbackError(null);
+
+    if (!authorName.trim() || authorName.trim().length < 2) {
+      setFeedbackError('Please enter your display name.');
+      return;
+    }
+    if (!feedbackMsg.trim() || feedbackMsg.trim().length < 10) {
+      setFeedbackError('Please write at least 10 characters about your experience.');
+      return;
+    }
+
+    setSubmittingFeedback(true);
+    try {
+      await api.post('/feedback', {
+        claimId,
+        authorName: authorName.trim(),
+        authorHandle: authorHandle.trim(),
+        rating,
+        message: feedbackMsg.trim(),
+      });
+      setFeedbackSubmitted(true);
+    } catch (err) {
+      setFeedbackError(err.response?.data?.error || 'Could not submit feedback. Please try again.');
+    } finally {
+      setSubmittingFeedback(false);
+    }
+  };
 
   useEffect(() => {
     // Fire celebratory confetti!
@@ -129,6 +194,16 @@ export default function ClaimSuccessPage() {
 
         {/* Claim Info Box */}
         <div className="bg-slate-50 dark:bg-dark-bg p-4 rounded-2xl border border-slate-200 dark:border-dark-border space-y-3">
+          {claim?.tierLabel && (
+            <div className="flex items-center justify-between text-xs pb-2 border-b border-slate-200 dark:border-dark-border">
+              <span className="text-slate-500 dark:text-dark-muted font-medium">Prize Tier</span>
+              <span className="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full bg-amber-500/15 text-amber-700 dark:text-amber-400 border border-amber-500/30 font-extrabold text-[11px]">
+                <Trophy className="w-3 h-3" />
+                {claim.tierLabel}{claim.slotRank ? ` (#${claim.slotRank})` : ''}
+              </span>
+            </div>
+          )}
+
           <div className="flex items-center justify-between text-xs">
             <span className="text-slate-500 dark:text-dark-muted font-medium">Claim Amount</span>
             <span className="text-base font-extrabold font-mono text-emerald-600 dark:text-brand-400">
@@ -173,6 +248,117 @@ export default function ClaimSuccessPage() {
             </div>
           )}
         </div>
+
+        {/* Post-Claim Feedback / Testimony Card */}
+        {!isFailed && (
+          <div className="bg-slate-50 dark:bg-dark-bg p-4 sm:p-5 rounded-2xl border border-slate-200 dark:border-dark-border text-left space-y-3">
+            {feedbackSubmitted ? (
+              <div className="flex items-start gap-3 py-1">
+                <div className="w-9 h-9 rounded-xl bg-emerald-500/15 text-emerald-600 dark:text-emerald-400 flex items-center justify-center shrink-0">
+                  <CheckCircle2 className="w-5 h-5" />
+                </div>
+                <div className="space-y-0.5">
+                  <p className="text-xs font-extrabold text-slate-900 dark:text-white">
+                    Thank you for your feedback!
+                  </p>
+                  <p className="text-[11px] text-slate-500 dark:text-dark-muted leading-relaxed">
+                    Your testimony has been received and will appear on the Sprinkl homepage once reviewed by our team.
+                  </p>
+                </div>
+              </div>
+            ) : (
+              <form onSubmit={handleFeedbackSubmit} className="space-y-3">
+                <div className="flex items-center gap-2.5">
+                  <div className="w-8 h-8 rounded-xl bg-brand-500/15 text-brand-600 dark:text-brand-400 flex items-center justify-center shrink-0">
+                    <MessageSquareHeart className="w-4 h-4" />
+                  </div>
+                  <div>
+                    <h3 className="text-xs font-extrabold text-slate-900 dark:text-white">
+                      How was your payout experience?
+                    </h3>
+                    <p className="text-[10px] text-slate-500 dark:text-dark-muted">
+                      Leave a quick review to help others trust Sprinkl
+                    </p>
+                  </div>
+                </div>
+
+                {/* Star Rating */}
+                <div className="flex items-center justify-between bg-white dark:bg-dark-card px-3 py-2 rounded-xl border border-slate-200 dark:border-dark-border">
+                  <div className="flex items-center gap-1">
+                    {[1, 2, 3, 4, 5].map((star) => {
+                      const active = star <= (hoverRating || rating);
+                      return (
+                        <button
+                          key={star}
+                          type="button"
+                          onClick={() => setRating(star)}
+                          onMouseEnter={() => setHoverRating(star)}
+                          onMouseLeave={() => setHoverRating(0)}
+                          className="p-0.5 transition-transform hover:scale-110 active:scale-95 cursor-pointer"
+                          aria-label={`Rate ${star} stars`}
+                        >
+                          <Star
+                            className={`w-5 h-5 ${
+                              active ? 'fill-amber-400 text-amber-400' : 'text-slate-300 dark:text-slate-600'
+                            }`}
+                          />
+                        </button>
+                      );
+                    })}
+                  </div>
+                  <span className="text-[11px] font-bold text-amber-600 dark:text-amber-400">
+                    {['', 'Poor', 'Fair', 'Good', 'Great', 'Instant & Awesome!'][hoverRating || rating]}
+                  </span>
+                </div>
+
+                {/* Name + Optional Handle */}
+                <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
+                  <input
+                    type="text"
+                    required
+                    maxLength={80}
+                    value={authorName}
+                    onChange={(e) => setAuthorName(e.target.value)}
+                    placeholder="Your name (e.g. Chidi O.)"
+                    className="w-full bg-white dark:bg-dark-card border border-slate-200 dark:border-dark-border rounded-xl px-3 py-2 text-xs text-slate-900 dark:text-white placeholder:text-slate-400 focus:outline-none focus:border-brand-500"
+                  />
+                  <input
+                    type="text"
+                    maxLength={60}
+                    value={authorHandle}
+                    onChange={(e) => setAuthorHandle(e.target.value)}
+                    placeholder="@handle or City (optional)"
+                    className="w-full bg-white dark:bg-dark-card border border-slate-200 dark:border-dark-border rounded-xl px-3 py-2 text-xs text-slate-900 dark:text-white placeholder:text-slate-400 focus:outline-none focus:border-brand-500"
+                  />
+                </div>
+
+                {/* Testimony Message */}
+                <textarea
+                  rows={2}
+                  required
+                  maxLength={500}
+                  value={feedbackMsg}
+                  onChange={(e) => setFeedbackMsg(e.target.value)}
+                  placeholder="Tell us how fast you received your prize..."
+                  className="w-full bg-white dark:bg-dark-card border border-slate-200 dark:border-dark-border rounded-xl px-3 py-2 text-xs text-slate-900 dark:text-white placeholder:text-slate-400 focus:outline-none focus:border-brand-500 resize-none"
+                />
+
+                {feedbackError && (
+                  <p className="text-[11px] font-semibold text-rose-500 dark:text-rose-400">{feedbackError}</p>
+                )}
+
+                <button
+                  type="submit"
+                  disabled={submittingFeedback}
+                  className="w-full py-2.5 px-4 bg-slate-900 hover:bg-slate-800 dark:bg-brand-500 dark:hover:bg-brand-400 text-white dark:text-slate-950 font-extrabold text-xs rounded-xl flex items-center justify-center gap-1.5 transition-all disabled:opacity-50 cursor-pointer"
+                >
+                  <Send className="w-3.5 h-3.5" />
+                  <span>{submittingFeedback ? 'Submitting...' : 'Submit Feedback'}</span>
+                </button>
+              </form>
+            )}
+          </div>
+        )}
 
         {/* Share with Friends via Socials */}
         {!isFailed && (

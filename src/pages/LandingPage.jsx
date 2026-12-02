@@ -1,5 +1,7 @@
 import React, { useState, useEffect, useRef } from 'react';
+import { useQuery } from '@tanstack/react-query';
 import { motion, useMotionValue, useTransform, animate, useInView } from 'framer-motion';
+import api from '../api/client';
 
 function StatCounter({ value, prefix = "", suffix = "", isFloat = false }) {
   const ref = useRef(null);
@@ -45,6 +47,8 @@ import {
   Mail,
   FileText,
   Smartphone,
+  Star,
+  Quote,
 } from 'lucide-react';
 import Navbar from '../components/Navbar';
 import SEO from '../components/SEO';
@@ -63,6 +67,25 @@ export default function LandingPage() {
 
   // FAQ open states
   const [openFaq, setOpenFaq] = useState(0);
+
+  // Admin-approved winner testimonials
+  const { data: testimonialsData } = useQuery({
+    queryKey: ['publicTestimonials'],
+    queryFn: async () => {
+      const res = await api.get('/feedback/public', { params: { limit: 9 } });
+      return res.data;
+    },
+    staleTime: 60_000,
+  });
+  const approvedTestimonials = testimonialsData?.testimonials || [];
+  const testimonialStats = testimonialsData?.stats || { totalApproved: 0, averageRating: 5 };
+
+  const formatTestimonialAmount = (amount, currency) => {
+    if (!amount) return null;
+    if (currency === 'USDT') return `$${(amount / 1000000).toLocaleString()} USDT`;
+    if (currency === 'AIRTIME') return `₦${(amount / 100).toLocaleString()} Airtime`;
+    return `₦${(amount / 100).toLocaleString()} NGN`;
+  };
 
   // Interactive calculator computations
   const totalBudget = recipientsCount * amountPerRecipient;
@@ -746,6 +769,90 @@ export default function LandingPage() {
             </div>
           </div>
         </section>
+
+        {/* Verified Winner Testimonials Section (Admin-Approved) */}
+        {approvedTestimonials.length > 0 && (
+          <section
+            id="testimonials"
+            aria-labelledby="testimonials-heading"
+            className="py-20 bg-white/60 dark:bg-dark-card/20 border-t border-b border-slate-200 dark:border-dark-border"
+          >
+            <div className="max-w-6xl mx-auto px-4 sm:px-6">
+              <div className="text-center mb-14">
+                <div className="inline-flex items-center gap-1.5 px-3 py-1 rounded-full bg-amber-500/10 border border-amber-500/25 text-amber-600 dark:text-amber-400 text-xs font-bold mb-3">
+                  <Star className="w-3.5 h-3.5 fill-amber-400 text-amber-400" />
+                  <span>
+                    {testimonialStats.averageRating} / 5.0 from {testimonialStats.totalApproved} Verified Winner
+                    {testimonialStats.totalApproved === 1 ? '' : 's'}
+                  </span>
+                </div>
+                <h2
+                  id="testimonials-heading"
+                  className="text-3xl sm:text-4xl font-black text-slate-900 dark:text-white mb-3"
+                >
+                  Real Stories From Real Winners
+                </h2>
+                <p className="text-sm text-slate-600 dark:text-dark-muted max-w-xl mx-auto">
+                  Verified feedback from participants who received instant cash, airtime, and crypto payouts through Sprinkl.
+                </p>
+              </div>
+
+              <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-5">
+                {approvedTestimonials.map((item) => {
+                  const amountBadge = formatTestimonialAmount(item.amountReceived, item.currency);
+                  return (
+                    <div
+                      key={item._id}
+                      className={`bg-white dark:bg-dark-card border rounded-2xl p-6 flex flex-col justify-between gap-4 shadow-sm hover:shadow-md transition-shadow ${
+                        item.featured
+                          ? 'border-brand-500/40 ring-1 ring-brand-500/20'
+                          : 'border-slate-200 dark:border-dark-border'
+                      }`}
+                    >
+                      <div className="space-y-3">
+                        <div className="flex items-center justify-between gap-2">
+                          <div className="flex items-center gap-0.5">
+                            {[1, 2, 3, 4, 5].map((s) => (
+                              <Star
+                                key={s}
+                                className={`w-4 h-4 ${
+                                  s <= item.rating
+                                    ? 'fill-amber-400 text-amber-400'
+                                    : 'text-slate-300 dark:text-slate-700'
+                                }`}
+                              />
+                            ))}
+                          </div>
+                          {amountBadge && (
+                            <span className="text-[10px] font-mono font-extrabold px-2.5 py-0.5 rounded-full bg-emerald-500/10 text-emerald-700 dark:text-emerald-400 border border-emerald-500/20">
+                              ✓ {amountBadge}
+                            </span>
+                          )}
+                        </div>
+
+                        <p className="text-sm text-slate-700 dark:text-slate-200 leading-relaxed">
+                          &ldquo;{item.message}&rdquo;
+                        </p>
+                      </div>
+
+                      <div className="flex items-center justify-between gap-2 pt-3 border-t border-slate-100 dark:border-dark-border/60">
+                        <div className="min-w-0">
+                          <p className="text-xs font-extrabold text-slate-900 dark:text-white truncate">
+                            {item.authorName}
+                          </p>
+                          <p className="text-[10px] text-slate-500 dark:text-dark-muted truncate">
+                            {item.authorHandle ? `${item.authorHandle} • ` : ''}Verified Claimant
+                          </p>
+                        </div>
+                        <Quote className="w-5 h-5 text-brand-500/30 shrink-0" />
+                      </div>
+                    </div>
+                  );
+                })}
+              </div>
+            </div>
+          </section>
+        )}
 
         {/* Interactive FAQ Section */}
         <section id="faq" className="py-20 bg-slate-50 dark:bg-dark-bg">

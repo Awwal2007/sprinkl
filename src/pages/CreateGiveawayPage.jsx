@@ -1,7 +1,7 @@
 import React, { useState } from 'react';
 import { useNavigate, Link } from 'react-router-dom';
 import { useQuery } from '@tanstack/react-query';
-import { Gift, ArrowLeft, ArrowRight, ShieldCheck, Wallet, Sparkles, CheckCircle2, ShieldAlert, ArrowUpRight, AlertCircle } from 'lucide-react';
+import { Gift, ArrowLeft, ArrowRight, ShieldCheck, Wallet, Sparkles, CheckCircle2, ShieldAlert, ArrowUpRight, AlertCircle, CalendarClock, Layers, Plus, Trash2, Trophy } from 'lucide-react';
 import api from '../api/client';
 import Navbar from '../components/Navbar';
 import PaymentThresholdModal from '../components/PaymentThresholdModal';
@@ -10,14 +10,38 @@ import { useAuthStore } from '../store/useAuthStore';
 import { toast } from '../store/useNotificationStore';
 import SEO from '../components/SEO';
 
+const formatOrdinal = (n) => {
+  const mod100 = n % 100;
+  if (mod100 >= 11 && mod100 <= 13) return `${n}th`;
+  switch (n % 10) {
+    case 1: return `${n}st`;
+    case 2: return `${n}nd`;
+    case 3: return `${n}rd`;
+    default: return `${n}th`;
+  }
+};
+
+const toLocalDatetimeInput = (date) => {
+  const pad = (n) => String(n).padStart(2, '0');
+  return `${date.getFullYear()}-${pad(date.getMonth() + 1)}-${pad(date.getDate())}T${pad(date.getHours())}:${pad(date.getMinutes())}`;
+};
+
 export default function CreateGiveawayPage() {
   const navigate = useNavigate();
   const [currency, setCurrency] = useState('NGN');
   const [chain, setChain] = useState('TRC20');
   const [title, setTitle] = useState('');
   const [description, setDescription] = useState('');
+  const [payoutMode, setPayoutMode] = useState('fixed'); // 'fixed' | 'tiered'
   const [amountPerRecipient, setAmountPerRecipient] = useState('');
   const [totalSlots, setTotalSlots] = useState('');
+  const [tiers, setTiers] = useState([
+    { label: '1st Place', slots: '1', amount: '5000' },
+    { label: '2nd–5th Place', slots: '4', amount: '2000' },
+    { label: '6th–10th Place', slots: '5', amount: '500' },
+  ]);
+  const [scheduleEnabled, setScheduleEnabled] = useState(false);
+  const [scheduledStart, setScheduledStart] = useState('');
   const [restrictFirstTime, setRestrictFirstTime] = useState(false);
   const [successMsg, setSuccessMsg] = useState('Thank you for claiming! Hope this brightens your day.');
   const [loading, setLoading] = useState(false);
@@ -44,7 +68,71 @@ export default function CreateGiveawayPage() {
   const isAdmin = user?.role === 'admin';
 
   const minPayout = currency === 'AIRTIME' ? 50 : (currency === 'NGN' ? (isAdmin ? 100 : 300) : (isAdmin ? 0.1 : 0.2));
-  const giftPool = (parseFloat(amountPerRecipient) || 0) * (parseInt(totalSlots) || 0);
+
+  // Compute tier rank ranges & totals
+  let rankCursor = 1;
+  const computedTiers = tiers.map((t) => {
+    const slotsNum = Math.max(0, parseInt(t.slots, 10) || 0);
+    const amtNum = Math.max(0, parseFloat(t.amount) || 0);
+    const startRank = rankCursor;
+    const endRank = slotsNum > 0 ? rankCursor + slotsNum - 1 : rankCursor;
+    if (slotsNum > 0) rankCursor = endRank + 1;
+    const rankRange = slotsNum <= 1 ? formatOrdinal(startRank) : `${formatOrdinal(startRank)}–${formatOrdinal(endRank)}`;
+    return {
+      ...t,
+      slotsNum,
+      amtNum,
+      startRank,
+      endRank,
+      rankRange,
+      subtotal: slotsNum * amtNum,
+    };
+  });
+
+  const effectiveTotalSlots =
+    payoutMode === 'tiered'
+      ? computedTiers.reduce((sum, t) => sum + t.slotsNum, 0)
+      : (parseInt(totalSlots, 10) || 0);
+
+  const giftPool =
+    payoutMode === 'tiered'
+      ? computedTiers.reduce((sum, t) => sum + t.subtotal, 0)
+      : (parseFloat(amountPerRecipient) || 0) * (parseInt(totalSlots, 10) || 0);
+
+  const handleLoadTierPreset = () => {
+    if (currency === 'USDT') {
+      setTiers([
+        { label: '1st Place', slots: '1', amount: '10' },
+        { label: '2nd–5th Place', slots: '4', amount: '5' },
+        { label: '6th–10th Place', slots: '5', amount: '1' },
+      ]);
+    } else if (currency === 'AIRTIME') {
+      setTiers([
+        { label: '1st Place', slots: '1', amount: '1000' },
+        { label: '2nd–5th Place', slots: '4', amount: '500' },
+        { label: '6th–10th Place', slots: '5', amount: '200' },
+      ]);
+    } else {
+      setTiers([
+        { label: '1st Place', slots: '1', amount: '5000' },
+        { label: '2nd–5th Place', slots: '4', amount: '2000' },
+        { label: '6th–10th Place', slots: '5', amount: '500' },
+      ]);
+    }
+  };
+
+  const applySchedulePreset = (minutesFromNow, tomorrowNoon = false) => {
+    const d = new Date();
+    if (tomorrowNoon) {
+      d.setDate(d.getDate() + 1);
+      d.setHours(12, 0, 0, 0);
+    } else {
+      d.setMinutes(d.getMinutes() + minutesFromNow);
+      d.setSeconds(0, 0);
+    }
+    setScheduleEnabled(true);
+    setScheduledStart(toLocalDatetimeInput(d));
+  };
 
   // Payment Threshold check (default ₦500,000 / $500 USDT)
   const userThresholdKobo = user?.kyc?.payoutReviewThreshold ?? 50000000;
@@ -71,27 +159,62 @@ export default function CreateGiveawayPage() {
 
   const handleSubmit = async (e) => {
     e.preventDefault();
+    setError(null);
 
-    if (!amountPerRecipient || parseFloat(amountPerRecipient) <= 0) {
-      setError('Please enter a valid amount per person.');
-      return;
-    }
-    if (!totalSlots || parseInt(totalSlots) <= 0) {
-      setError('Please enter the number of winners (at least 1).');
-      return;
+    if (payoutMode === 'tiered') {
+      if (tiers.length === 0) {
+        setError('Please add at least one prize tier.');
+        return;
+      }
+      for (let i = 0; i < computedTiers.length; i++) {
+        const t = computedTiers[i];
+        if (t.slotsNum < 1) {
+          setError(`Tier #${i + 1} must have at least 1 winner slot.`);
+          return;
+        }
+        if (t.amtNum < minPayout) {
+          setError(
+            `Tier #${i + 1} (${t.rankRange}) must be at least ${currency === 'USDT' ? `$${minPayout} USDT` : `₦${minPayout}`}.`
+          );
+          return;
+        }
+      }
+    } else {
+      if (!amountPerRecipient || parseFloat(amountPerRecipient) <= 0) {
+        setError('Please enter a valid amount per person.');
+        return;
+      }
+      if (!totalSlots || parseInt(totalSlots, 10) <= 0) {
+        setError('Please enter the number of winners (at least 1).');
+        return;
+      }
+
+      if (currency === 'AIRTIME' && parseFloat(amountPerRecipient) < 50) {
+        setError('Minimum airtime payout per recipient is ₦50.');
+        return;
+      }
+      if (currency === 'NGN' && parseFloat(amountPerRecipient) < (isAdmin ? 100 : 300)) {
+        setError(isAdmin ? 'Minimum payout per winner is ₦100 NGN (admin mode).' : 'Minimum payout per winner is ₦300 NGN.');
+        return;
+      }
+      if (currency === 'USDT' && parseFloat(amountPerRecipient) < (isAdmin ? 0.1 : 0.2)) {
+        setError(isAdmin ? 'Minimum payout per winner is $0.10 USDT (admin mode).' : 'Minimum payout per winner is $0.20 USDT to cover blockchain transfer gas.');
+        return;
+      }
     }
 
-    if (currency === 'AIRTIME' && parseFloat(amountPerRecipient) < 50) {
-      setError('Minimum airtime payout per recipient is ₦50.');
-      return;
-    }
-    if (currency === 'NGN' && parseFloat(amountPerRecipient) < (isAdmin ? 100 : 300)) {
-      setError(isAdmin ? 'Minimum payout per winner is ₦100 NGN (admin mode).' : 'Minimum payout per winner is ₦300 NGN.');
-      return;
-    }
-    if (currency === 'USDT' && parseFloat(amountPerRecipient) < (isAdmin ? 0.1 : 0.2)) {
-      setError(isAdmin ? 'Minimum payout per winner is $0.10 USDT (admin mode).' : 'Minimum payout per winner is $0.20 USDT to cover blockchain transfer gas.');
-      return;
+    let startsAtIso = null;
+    if (scheduleEnabled) {
+      if (!scheduledStart) {
+        setError('Please choose a future start date and time for your scheduled giveaway.');
+        return;
+      }
+      const startDt = new Date(scheduledStart);
+      if (isNaN(startDt.getTime()) || startDt.getTime() <= Date.now() + 30_000) {
+        setError('Scheduled start time must be at least 1 minute in the future.');
+        return;
+      }
+      startsAtIso = startDt.toISOString();
     }
 
     const walletLabel = currency === 'AIRTIME' ? 'NGN' : currency;
@@ -122,18 +245,32 @@ export default function CreateGiveawayPage() {
     setError(null);
 
     try {
-      const res = await api.post('/giveaways', {
+      const payload = {
         title,
         description,
         currency,
         chain: currency === 'USDT' ? chain : undefined,
-        amountPerRecipient: parseFloat(amountPerRecipient),
-        totalSlots: parseInt(totalSlots),
+        payoutMode,
+        ...(payoutMode === 'tiered'
+          ? {
+              tiers: computedTiers.map((t) => ({
+                label: t.label?.trim() || `${t.rankRange} Place`,
+                slots: t.slotsNum,
+                amount: t.amtNum,
+              })),
+            }
+          : {
+              amountPerRecipient: parseFloat(amountPerRecipient),
+              totalSlots: parseInt(totalSlots, 10),
+            }),
+        startsAt: startsAtIso,
         settings: {
           restrictFirstTimeClaimantsOnly: restrictFirstTime,
           successMessage: successMsg,
         },
-      });
+      };
+
+      const res = await api.post('/giveaways', payload);
 
       navigate(`/dashboard/giveaway/${res.data.giveaway.id}`);
     } catch (err) {
@@ -378,6 +515,66 @@ export default function CreateGiveawayPage() {
               />
             </div>
 
+            {/* Payout Mode Selector: Equal Split vs Prize Tiers */}
+            <div className="space-y-3">
+              <div className="flex items-center justify-between gap-2">
+                <label className="block text-xs font-semibold text-slate-700 dark:text-slate-300">
+                  Prize Structure
+                </label>
+                {payoutMode === 'tiered' && (
+                  <button
+                    type="button"
+                    onClick={handleLoadTierPreset}
+                    className="text-[11px] font-bold text-brand-600 dark:text-brand-400 hover:underline"
+                  >
+                    Load Classic 10-Winner Preset
+                  </button>
+                )}
+              </div>
+
+              <div className="grid grid-cols-2 gap-2.5">
+                <button
+                  type="button"
+                  onClick={() => setPayoutMode('fixed')}
+                  className={`p-3 rounded-xl border text-left transition-all active:scale-[0.98] touch-manipulation ${
+                    payoutMode === 'fixed'
+                      ? 'bg-brand-500/10 border-brand-500 ring-1 ring-brand-500'
+                      : 'bg-slate-50 dark:bg-dark-bg border-slate-200 dark:border-dark-border hover:border-slate-300 dark:hover:border-slate-600'
+                  }`}
+                >
+                  <div className="flex items-center justify-between">
+                    <span className="text-xs font-bold text-slate-900 dark:text-white">Equal Split</span>
+                    {payoutMode === 'fixed' && <CheckCircle2 className="w-3.5 h-3.5 text-brand-500" />}
+                  </div>
+                  <p className="text-[10px] text-slate-500 dark:text-dark-muted mt-0.5">
+                    Every winner receives the same fixed amount
+                  </p>
+                </button>
+
+                <button
+                  type="button"
+                  onClick={() => setPayoutMode('tiered')}
+                  className={`p-3 rounded-xl border text-left transition-all active:scale-[0.98] touch-manipulation ${
+                    payoutMode === 'tiered'
+                      ? 'bg-brand-500/10 border-brand-500 ring-1 ring-brand-500'
+                      : 'bg-slate-50 dark:bg-dark-bg border-slate-200 dark:border-dark-border hover:border-slate-300 dark:hover:border-slate-600'
+                  }`}
+                >
+                  <div className="flex items-center justify-between">
+                    <span className="text-xs font-bold text-slate-900 dark:text-white flex items-center gap-1.5">
+                      <Trophy className="w-3.5 h-3.5 text-amber-500" />
+                      Prize Tiers
+                    </span>
+                    {payoutMode === 'tiered' && <CheckCircle2 className="w-3.5 h-3.5 text-brand-500" />}
+                  </div>
+                  <p className="text-[10px] text-slate-500 dark:text-dark-muted mt-0.5">
+                    Reward faster claimers more (e.g. 1st → ₦5k, 2nd–5th → ₦2k)
+                  </p>
+                </button>
+              </div>
+            </div>
+
+            {payoutMode === 'fixed' ? (
             <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
               <div>
                 <label className="block text-xs font-semibold text-slate-700 dark:text-slate-300 mb-1">
@@ -387,7 +584,7 @@ export default function CreateGiveawayPage() {
                   type="number"
                   min={minPayout}
                   step="any"
-                  required
+                  required={payoutMode === 'fixed'}
                   value={amountPerRecipient}
                   onChange={(e) => setAmountPerRecipient(e.target.value)}
                   placeholder={currency === 'AIRTIME' ? 'e.g. 100' : currency === 'NGN' ? (isAdmin ? 'e.g. 100' : 'e.g. 500') : 'e.g. 1'}
@@ -462,7 +659,7 @@ export default function CreateGiveawayPage() {
                 <input
                   type="number"
                   min="1"
-                  required
+                  required={payoutMode === 'fixed'}
                   value={totalSlots}
                   onChange={(e) => setTotalSlots(e.target.value)}
                   placeholder="e.g. 5"
@@ -470,6 +667,199 @@ export default function CreateGiveawayPage() {
                 />
                 <p className="text-[10px] text-slate-500 dark:text-dark-muted mt-1.5">Minimum: 1 slot</p>
               </div>
+            </div>
+            ) : (
+            /* Tiered Prize Slots Builder */
+            <div className="bg-slate-50 dark:bg-dark-bg p-4 rounded-2xl border border-slate-200 dark:border-dark-border space-y-3">
+              <div className="flex items-center justify-between gap-2">
+                <div className="flex items-center gap-2">
+                  <Layers className="w-4 h-4 text-brand-500" />
+                  <span className="text-xs font-bold text-slate-900 dark:text-white">
+                    Configure Prize Tiers ({effectiveTotalSlots} total winner{effectiveTotalSlots === 1 ? '' : 's'})
+                  </span>
+                </div>
+                {tiers.length < 10 && (
+                  <button
+                    type="button"
+                    onClick={() =>
+                      setTiers((prev) => [
+                        ...prev,
+                        { label: '', slots: '5', amount: String(minPayout) },
+                      ])
+                    }
+                    className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg bg-brand-500/15 hover:bg-brand-500/25 text-brand-700 dark:text-brand-400 text-[11px] font-bold transition-colors"
+                  >
+                    <Plus className="w-3.5 h-3.5" />
+                    Add Tier
+                  </button>
+                )}
+              </div>
+
+              <div className="space-y-2.5">
+                {computedTiers.map((tier, idx) => (
+                  <div
+                    key={idx}
+                    className="bg-white dark:bg-dark-card p-3 rounded-xl border border-slate-200 dark:border-dark-border space-y-2.5"
+                  >
+                    <div className="flex items-center justify-between gap-2">
+                      <span className="inline-flex items-center gap-1.5 text-[11px] font-extrabold text-brand-700 dark:text-brand-400 bg-brand-500/10 px-2.5 py-0.5 rounded-full border border-brand-500/20">
+                        <Trophy className="w-3 h-3" />
+                        {tier.rankRange} Claimer{tier.slotsNum > 1 ? 's' : ''}
+                      </span>
+                      <div className="flex items-center gap-2">
+                        <span className="text-[11px] font-mono font-bold text-slate-600 dark:text-slate-300">
+                          Subtotal: {currency === 'USDT' ? `$${tier.subtotal.toLocaleString()}` : `₦${tier.subtotal.toLocaleString()}`}
+                        </span>
+                        {tiers.length > 1 && (
+                          <button
+                            type="button"
+                            onClick={() => setTiers((prev) => prev.filter((_, i) => i !== idx))}
+                            className="p-1 rounded-lg text-rose-500 hover:bg-rose-500/10 transition-colors"
+                            title="Remove tier"
+                          >
+                            <Trash2 className="w-3.5 h-3.5" />
+                          </button>
+                        )}
+                      </div>
+                    </div>
+
+                    <div className="grid grid-cols-1 sm:grid-cols-3 gap-2.5">
+                      <div>
+                        <label className="block text-[10px] font-semibold text-slate-500 dark:text-dark-muted mb-1">
+                          Tier Label (Optional)
+                        </label>
+                        <input
+                          type="text"
+                          value={tier.label}
+                          onChange={(e) =>
+                            setTiers((prev) =>
+                              prev.map((item, i) => (i === idx ? { ...item, label: e.target.value } : item))
+                            )
+                          }
+                          placeholder={`${tier.rankRange} Place`}
+                          className="w-full bg-slate-50 dark:bg-dark-bg border border-slate-200 dark:border-dark-border rounded-lg px-3 py-2 text-xs text-slate-900 dark:text-white focus:outline-none focus:border-brand-500"
+                        />
+                      </div>
+
+                      <div>
+                        <label className="block text-[10px] font-semibold text-slate-500 dark:text-dark-muted mb-1">
+                          Winners in Tier
+                        </label>
+                        <input
+                          type="number"
+                          min="1"
+                          required
+                          value={tier.slots}
+                          onChange={(e) =>
+                            setTiers((prev) =>
+                              prev.map((item, i) => (i === idx ? { ...item, slots: e.target.value } : item))
+                            )
+                          }
+                          className="w-full bg-slate-50 dark:bg-dark-bg border border-slate-200 dark:border-dark-border rounded-lg px-3 py-2 text-xs font-mono font-bold text-slate-900 dark:text-white focus:outline-none focus:border-brand-500"
+                        />
+                      </div>
+
+                      <div>
+                        <label className="block text-[10px] font-semibold text-slate-500 dark:text-dark-muted mb-1">
+                          Prize Each ({currency === 'AIRTIME' ? '₦' : currency})
+                        </label>
+                        <input
+                          type="number"
+                          min={minPayout}
+                          step="any"
+                          required
+                          value={tier.amount}
+                          onChange={(e) =>
+                            setTiers((prev) =>
+                              prev.map((item, i) => (i === idx ? { ...item, amount: e.target.value } : item))
+                            )
+                          }
+                          className="w-full bg-slate-50 dark:bg-dark-bg border border-slate-200 dark:border-dark-border rounded-lg px-3 py-2 text-xs font-mono font-bold text-slate-900 dark:text-white focus:outline-none focus:border-brand-500"
+                        />
+                      </div>
+                    </div>
+                  </div>
+                ))}
+              </div>
+              <p className="text-[10px] text-slate-500 dark:text-dark-muted">
+                Min per winner: {currency === 'USDT' ? `$${minPayout} USDT` : `₦${minPayout}`}. Earlier claimers automatically receive higher tier rewards!
+              </p>
+            </div>
+            )}
+
+            {/* Giveaway Scheduling (Optional Future Drop Time) */}
+            <div className="bg-slate-50 dark:bg-dark-bg p-4 rounded-2xl border border-slate-200 dark:border-dark-border space-y-3">
+              <div className="flex items-center justify-between gap-3">
+                <div className="flex items-center gap-2.5">
+                  <div className="w-8 h-8 rounded-lg bg-indigo-500/15 text-indigo-600 dark:text-indigo-400 flex items-center justify-center shrink-0">
+                    <CalendarClock className="w-4 h-4" />
+                  </div>
+                  <div>
+                    <p className="text-xs font-bold text-slate-900 dark:text-white">Schedule Drop Time</p>
+                    <p className="text-[10px] text-slate-500 dark:text-dark-muted">
+                      Keep claims locked with a live countdown until launch time
+                    </p>
+                  </div>
+                </div>
+                <button
+                  type="button"
+                  role="switch"
+                  aria-checked={scheduleEnabled}
+                  onClick={() => {
+                    const next = !scheduleEnabled;
+                    setScheduleEnabled(next);
+                    if (next && !scheduledStart) {
+                      const defaultDt = new Date(Date.now() + 60 * 60 * 1000);
+                      defaultDt.setSeconds(0, 0);
+                      setScheduledStart(toLocalDatetimeInput(defaultDt));
+                    }
+                  }}
+                  className={`relative inline-flex h-6 w-11 shrink-0 cursor-pointer rounded-full border-2 border-transparent transition-colors duration-200 ${
+                    scheduleEnabled ? 'bg-indigo-500' : 'bg-slate-300 dark:bg-slate-700'
+                  }`}
+                >
+                  <span
+                    className={`pointer-events-none inline-block h-5 w-5 transform rounded-full bg-white shadow transition duration-200 ${
+                      scheduleEnabled ? 'translate-x-5' : 'translate-x-0'
+                    }`}
+                  />
+                </button>
+              </div>
+
+              {scheduleEnabled && (
+                <div className="pt-2 border-t border-slate-200 dark:border-dark-border space-y-2.5">
+                  <div>
+                    <label className="block text-[11px] font-semibold text-slate-700 dark:text-slate-300 mb-1">
+                      Drop Start Date &amp; Time (Your Local Time)
+                    </label>
+                    <input
+                      type="datetime-local"
+                      required={scheduleEnabled}
+                      min={toLocalDatetimeInput(new Date(Date.now() + 60_000))}
+                      value={scheduledStart}
+                      onChange={(e) => setScheduledStart(e.target.value)}
+                      className="w-full bg-white dark:bg-dark-card border border-slate-300 dark:border-dark-border rounded-xl px-3.5 py-2.5 text-sm text-slate-900 dark:text-white focus:outline-none focus:border-indigo-500 font-mono"
+                    />
+                  </div>
+                  <div className="flex flex-wrap gap-1.5">
+                    {[
+                      { label: 'In 15 mins', mins: 15 },
+                      { label: 'In 1 hour', mins: 60 },
+                      { label: 'In 3 hours', mins: 180 },
+                      { label: 'Tomorrow 12 PM', tomorrowNoon: true },
+                    ].map((preset) => (
+                      <button
+                        key={preset.label}
+                        type="button"
+                        onClick={() => applySchedulePreset(preset.mins, preset.tomorrowNoon)}
+                        className="px-2.5 py-1 rounded-lg bg-white dark:bg-dark-card border border-slate-200 dark:border-dark-border hover:border-indigo-500 text-[11px] font-bold text-slate-700 dark:text-slate-300 hover:text-indigo-600 dark:hover:text-indigo-400 transition-colors"
+                      >
+                        {preset.label}
+                      </button>
+                    ))}
+                  </div>
+                </div>
+              )}
             </div>
 
             {/* Anti-abuse settings (Super Admin Only) */}
@@ -549,11 +939,19 @@ export default function CreateGiveawayPage() {
                 </span>
               </div>
               <div className="flex items-center justify-between gap-2 text-xs text-slate-500 dark:text-dark-muted">
-                <span>Prize Pool{totalSlots ? ` (${totalSlots} ${Number(totalSlots) === 1 ? 'winner' : 'winners'})` : ''}:</span>
+                <span>Prize Pool{effectiveTotalSlots ? ` (${effectiveTotalSlots} ${effectiveTotalSlots === 1 ? 'winner' : 'winners'})` : ''}:</span>
                 <span className="font-semibold text-slate-800 dark:text-slate-200 font-mono text-right">
                   {giftPool.toLocaleString()} {currency === 'AIRTIME' ? 'NGN' : currency}
                 </span>
               </div>
+              {scheduleEnabled && scheduledStart && (
+                <div className="flex items-center justify-between gap-2 text-xs text-slate-500 dark:text-dark-muted">
+                  <span>Scheduled Drop:</span>
+                  <span className="font-bold text-indigo-600 dark:text-indigo-400 text-right">
+                    {new Date(scheduledStart).toLocaleString([], { dateStyle: 'medium', timeStyle: 'short' })}
+                  </span>
+                </div>
+              )}
               <div className="flex items-center justify-between gap-2 text-xs text-slate-500 dark:text-dark-muted">
                 <span>
                   Platform Fee ({isWhale ? '3% Whale Cap' : isPromo ? '2.5% Promo' : '5% Standard'}):

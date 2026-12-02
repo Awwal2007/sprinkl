@@ -44,6 +44,7 @@ import Navbar from '../components/Navbar';
 import StatusBadge from '../components/StatusBadge';
 import TableSkeleton, { MobileCardSkeleton } from '../components/TableSkeleton';
 import AdminPwaInstallsTab from '../components/AdminPwaInstallsTab';
+import AdminFeedbackTab from '../components/AdminFeedbackTab';
 import { toast, confirmDialog } from '../store/useNotificationStore';
 import { useAuthStore } from '../store/useAuthStore';
 import socket, { joinAdminRoom } from '../lib/socket';
@@ -437,6 +438,15 @@ export default function AdminDashboardPage() {
     },
   });
 
+  // Lightweight pending feedback/testimonials count for the tab badge
+  const { data: feedbackBadgeData } = useQuery({
+    queryKey: ['adminFeedbackBadge'],
+    queryFn: async () => {
+      const res = await api.get('/admin/feedback', { params: { status: 'pending', page: 1, limit: 1 } });
+      return res.data;
+    },
+  });
+
   const handleKycReview = async (userId, action, newThreshold) => {
     const label = action === 'approve' ? 'Approve' : 'Reject';
     const confirmed = await confirmDialog({
@@ -642,6 +652,12 @@ export default function AdminDashboardPage() {
               label: 'App Installs',
               icon: Smartphone,
               badge: pwaBadgeData?.stats?.totalInstalls || 0,
+            },
+            {
+              id: 'testimonials',
+              label: 'Testimonials',
+              icon: MessageSquare,
+              badge: feedbackBadgeData?.stats?.pendingCount || 0,
             },
           ].map((tab) => {
             const Icon = tab.icon;
@@ -2497,6 +2513,9 @@ export default function AdminDashboardPage() {
 
         {/* ─── TAB: PWA APP INSTALLS ─── */}
         {activeTab === 'pwa' && <AdminPwaInstallsTab />}
+
+        {/* ─── TAB: FEEDBACK & TESTIMONIALS MODERATION ─── */}
+        {activeTab === 'testimonials' && <AdminFeedbackTab />}
       </main>
 
       {/* ─── ADD ADMINISTRATOR MODAL ─── */}

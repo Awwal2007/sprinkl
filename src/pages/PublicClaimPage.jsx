@@ -1,7 +1,7 @@
 import React, { useState, useEffect } from 'react';
 import { useParams, useNavigate, Link } from 'react-router-dom';
 import { useQuery } from '@tanstack/react-query';
-import { Gift, ShieldCheck, CheckCircle2, AlertCircle, Building2, Coins, ArrowRight, Sparkles, Search, Smartphone, Check } from 'lucide-react';
+import { Gift, ShieldCheck, CheckCircle2, AlertCircle, Building2, Coins, ArrowRight, Sparkles, Search, Smartphone, Check, Clock, Trophy, BellRing } from 'lucide-react';
 import api from '../api/client';
 import SEO from '../components/SEO';
 import { SocialShareButtons } from '../components/SocialLinks';
@@ -55,6 +55,19 @@ export default function PublicClaimPage() {
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState(null);
 
+  // Silent Waitlist state (shown only when giveaway is full & user opts in)
+  const [showWaitlistForm, setShowWaitlistForm] = useState(false);
+  const [waitlistSubmitted, setWaitlistSubmitted] = useState(() => {
+    try {
+      return Boolean(localStorage.getItem(`sprinkl_waitlist_${slug}`));
+    } catch {
+      return false;
+    }
+  });
+
+  // Scheduled drop countdown state
+  const [countdown, setCountdown] = useState(null);
+
   // Check if this browser has already claimed this specific giveaway
   const [alreadyClaimed, setAlreadyClaimed] = useState(() => {
     try {
@@ -76,13 +89,44 @@ export default function PublicClaimPage() {
   ];
 
   // Fetch Public Giveaway Details
-  const { data: giveawayData, isLoading: loadingGiveaway } = useQuery({
+  const { data: giveawayData, isLoading: loadingGiveaway, refetch: refetchGiveaway } = useQuery({
     queryKey: ['publicGiveaway', slug],
     queryFn: async () => {
       const res = await api.get(`/g/${slug}`);
       return res.data.giveaway;
     },
   });
+
+  // Live countdown timer for scheduled giveaways (synced against serverTime to avoid client clock skew)
+  useEffect(() => {
+    if (!giveawayData?.isScheduled || !giveawayData?.startsAt) {
+      setCountdown(null);
+      return;
+    }
+
+    const serverNowMs = giveawayData.serverTime ? new Date(giveawayData.serverTime).getTime() : Date.now();
+    const clockOffsetMs = serverNowMs - Date.now();
+    const targetMs = new Date(giveawayData.startsAt).getTime();
+
+    const tick = () => {
+      const remaining = targetMs - (Date.now() + clockOffsetMs);
+      if (remaining <= 0) {
+        setCountdown(null);
+        refetchGiveaway();
+        return;
+      }
+      const totalSeconds = Math.floor(remaining / 1000);
+      const days = Math.floor(totalSeconds / 86400);
+      const hours = Math.floor((totalSeconds % 86400) / 3600);
+      const minutes = Math.floor((totalSeconds % 3600) / 60);
+      const seconds = totalSeconds % 60;
+      setCountdown({ days, hours, minutes, seconds });
+    };
+
+    tick();
+    const interval = setInterval(tick, 1000);
+    return () => clearInterval(interval);
+  }, [giveawayData?.isScheduled, giveawayData?.startsAt, giveawayData?.serverTime, refetchGiveaway]);
 
   // Check by giveaway ID as well once giveawayData is loaded
   useEffect(() => {
@@ -256,6 +300,22 @@ export default function PublicClaimPage() {
 
       payload.deviceFingerprint = await getDeviceFingerprint();
 
+      const isWaitlistFlow =
+        showWaitlistForm &&
+        (giveawayData.isFullyClaimed ||
+          giveawayData.status === 'completed' ||
+          giveawayData.slotsClaimed >= giveawayData.totalSlots);
+
+      if (isWaitlistFlow) {
+        await api.post(`/g/${slug}/waitlist`, payload);
+        try {
+          localStorage.setItem(`sprinkl_waitlist_${slug}`, '1');
+        } catch { }
+        setWaitlistSubmitted(true);
+        setShowWaitlistForm(false);
+        return;
+      }
+
       const res = await api.post(`/g/${slug}/claim`, payload);
       const claimId = res.data.claim.id;
 
@@ -266,7 +326,7 @@ export default function PublicClaimPage() {
         giveawayId: giveawayData.id,
         claimedAt: new Date().toISOString(),
         destination: resolvedName || phoneNumber || accountNumber || walletAddress,
-        amount: giveawayData.amountPerRecipient,
+        amount: res.data.claim.amount || giveawayData.amountPerRecipient,
         currency: giveawayData.currency,
       };
       try {
@@ -278,6 +338,9 @@ export default function PublicClaimPage() {
 
       navigate(`/g/${slug}/claim/${claimId}/success`, { state: { claim: res.data.claim } });
     } catch (err) {
+      if (err.response?.data?.code === 'SLOTS_FULL') {
+        refetchGiveaway();
+      }
       setError(err.response?.data?.error || 'Claim submission failed');
     } finally {
       setLoading(false);
@@ -363,15 +426,44 @@ export default function PublicClaimPage() {
           )}
         </div>
 
-        {/* Amount Card (No slots shown as requested) */}
-        <div className="bg-slate-50 dark:bg-dark-bg p-5 rounded-2xl border border-slate-200 dark:border-dark-border text-center">
-          <span className="text-[10px] text-slate-500 dark:text-dark-muted uppercase font-bold tracking-wider block mb-1">
-            Amount You Receive
-          </span>
-          <p className="text-3xl sm:text-4xl font-black text-brand-600 dark:text-brand-400 font-mono">
-            {formatCurrency(giveawayData.amountPerRecipient, giveawayData.currency)}
-          </p>
-        </div>
+        {/* Prize Display: Tiered Breakdown OR Single Fixed Amount */}
+        {giveawayData.payoutMode === 'tiered' && Array.isArray(giveawayData.tiers) && giveawayData.tiers.length > 0 ? (
+          <div className="bg-slate-50 dark:bg-dark-bg p-4 rounded-2xl border border-slate-200 dark:border-dark-border space-y-3">
+            <div className="flex items-center justify-between">
+              <span className="text-[10px] text-slate-500 dark:text-dark-muted uppercase font-bold tracking-wider flex items-center gap-1.5">
+                <Trophy className="w-3.5 h-3.5 text-amber-500" />
+                Prize Tiers
+              </span>
+              {!giveawayData.isFullyClaimed && giveawayData.nextPrizeAmount && (
+                <span className="text-[10px] font-extrabold px-2 py-0.5 rounded-full bg-brand-500/15 text-brand-700 dark:text-brand-400 border border-brand-500/30">
+                  Next: {formatCurrency(giveawayData.nextPrizeAmount, giveawayData.currency)}
+                </span>
+              )}
+            </div>
+            <div className="space-y-1.5">
+              {giveawayData.tiers.map((tier, idx) => (
+                <div
+                  key={idx}
+                  className="flex items-center justify-between px-3 py-2 rounded-xl bg-white dark:bg-dark-card border border-slate-200/80 dark:border-dark-border text-xs"
+                >
+                  <span className="font-bold text-slate-800 dark:text-slate-200">{tier.label}</span>
+                  <span className="font-mono font-black text-brand-600 dark:text-brand-400">
+                    {formatCurrency(tier.amount, giveawayData.currency)}
+                  </span>
+                </div>
+              ))}
+            </div>
+          </div>
+        ) : (
+          <div className="bg-slate-50 dark:bg-dark-bg p-5 rounded-2xl border border-slate-200 dark:border-dark-border text-center">
+            <span className="text-[10px] text-slate-500 dark:text-dark-muted uppercase font-bold tracking-wider block mb-1">
+              Amount You Receive
+            </span>
+            <p className="text-3xl sm:text-4xl font-black text-brand-600 dark:text-brand-400 font-mono">
+              {formatCurrency(giveawayData.amountPerRecipient, giveawayData.currency)}
+            </p>
+          </div>
+        )}
 
         {error && (
           <div className="p-4 rounded-2xl bg-rose-500/10 border border-rose-500/20 text-rose-500 dark:text-rose-400 text-xs font-semibold flex items-start gap-2">
@@ -380,8 +472,55 @@ export default function PublicClaimPage() {
           </div>
         )}
 
-        {/* State A: Already Claimed from this browser */}
-        {alreadyClaimed ? (
+        {/* State 0: Scheduled (Locked until startsAt) */}
+        {giveawayData.isScheduled && !giveawayData.isCancelled && !giveawayData.isExpired ? (
+          <div className="bg-indigo-500/10 border border-indigo-500/25 rounded-2xl p-6 text-center space-y-4 animate-in fade-in">
+            <div className="w-12 h-12 rounded-full bg-indigo-500/20 text-indigo-600 dark:text-indigo-400 flex items-center justify-center mx-auto shadow-lg shadow-indigo-500/10">
+              <Clock className="w-6 h-6" />
+            </div>
+            <div className="space-y-1">
+              <span className="text-[10px] font-extrabold uppercase px-2.5 py-1 rounded-full bg-indigo-500/20 text-indigo-600 dark:text-indigo-400 border border-indigo-500/30 tracking-wider">
+                DROPPING SOON
+              </span>
+              <h3 className="text-base sm:text-lg font-extrabold text-slate-900 dark:text-white pt-2">
+                Giveaway Opens In
+              </h3>
+              <p className="text-xs text-slate-600 dark:text-slate-300 leading-relaxed">
+                Starts on{' '}
+                <strong className="text-slate-900 dark:text-white">
+                  {new Date(giveawayData.startsAt).toLocaleString([], { dateStyle: 'medium', timeStyle: 'short' })}
+                </strong>
+              </p>
+            </div>
+
+            {countdown && (
+              <div className="grid grid-cols-4 gap-2 pt-1">
+                {[
+                  { label: 'Days', val: countdown.days },
+                  { label: 'Hours', val: countdown.hours },
+                  { label: 'Mins', val: countdown.minutes },
+                  { label: 'Secs', val: countdown.seconds },
+                ].map((unit) => (
+                  <div
+                    key={unit.label}
+                    className="bg-white dark:bg-dark-bg border border-indigo-500/20 rounded-xl py-2.5 px-1"
+                  >
+                    <p className="text-xl sm:text-2xl font-black font-mono text-indigo-600 dark:text-indigo-400">
+                      {String(unit.val).padStart(2, '0')}
+                    </p>
+                    <p className="text-[9px] font-bold uppercase tracking-wider text-slate-500 dark:text-dark-muted">
+                      {unit.label}
+                    </p>
+                  </div>
+                ))}
+              </div>
+            )}
+
+            <p className="text-[11px] text-slate-500 dark:text-dark-muted">
+              Stay on this page — claims will unlock automatically the second the timer hits zero!
+            </p>
+          </div>
+        ) : alreadyClaimed ? (
           <div className="bg-emerald-500/10 border border-emerald-500/25 rounded-2xl p-6 text-center space-y-4 animate-in fade-in">
             <div className="w-12 h-12 rounded-full bg-emerald-500/20 text-emerald-600 dark:text-emerald-400 flex items-center justify-center mx-auto shadow-lg shadow-emerald-500/10">
               <CheckCircle2 className="w-7 h-7" />
@@ -407,32 +546,51 @@ export default function PublicClaimPage() {
               </Link>
             )}
           </div>
-        ) : giveawayData.isFullyClaimed || giveawayData.status === 'completed' || giveawayData.slotsClaimed >= giveawayData.totalSlots ? (
-          /* State B: Fully Claim (Claimant limit reached / completed) */
+        ) : (giveawayData.isFullyClaimed || giveawayData.status === 'completed' || giveawayData.slotsClaimed >= giveawayData.totalSlots) && !showWaitlistForm ? (
+          /* State B: Fully Claimed (with quiet Standby Waitlist opt-in) */
           <div className="bg-amber-500/10 border border-amber-500/25 rounded-2xl p-6 text-center space-y-4 animate-in fade-in">
             <div className="w-12 h-12 rounded-full bg-amber-500/20 text-amber-600 dark:text-amber-400 flex items-center justify-center mx-auto shadow-lg shadow-amber-500/10">
               <Gift className="w-6 h-6" />
             </div>
             <div className="space-y-1">
               <span className="text-[10px] font-extrabold uppercase px-2.5 py-1 rounded-full bg-amber-500/20 text-amber-600 dark:text-amber-400 border border-amber-500/30 tracking-wider">
-                FULLY CLAIM
+                FULLY CLAIMED
               </span>
               <h3 className="text-base sm:text-lg font-extrabold text-slate-900 dark:text-white pt-2">
-                Fully Claimed
+                All Slots Claimed
               </h3>
               <p className="text-xs text-slate-600 dark:text-slate-300 leading-relaxed max-w-xs mx-auto">
-                All {giveawayData.totalSlots} available slot{giveawayData.totalSlots === 1 ? '' : 's'} for this giveaway have already been claimed. Follow the host for future drops!
+                All available slots for this giveaway have been claimed. Follow the host for future drops!
               </p>
             </div>
-            <div className="pt-1">
-              <Link
-                to="/signup"
-                className="inline-flex items-center gap-2 px-4 py-2.5 bg-brand-500 hover:bg-brand-400 text-slate-950 font-black text-xs rounded-xl shadow-md transition-all hover:scale-105 active:scale-95"
-              >
-                <span>Host Your Own Giveaway</span>
-                <ArrowRight className="w-3.5 h-3.5 stroke-[2.5]" />
-              </Link>
-            </div>
+
+            {waitlistSubmitted ? (
+              <div className="p-3.5 rounded-xl bg-emerald-500/10 border border-emerald-500/25 text-emerald-700 dark:text-emerald-300 text-xs font-semibold flex items-center justify-center gap-2">
+                <CheckCircle2 className="w-4 h-4 shrink-0" />
+                <span>You&apos;re on standby — if a slot opens up, your payout will be sent automatically.</span>
+              </div>
+            ) : (
+              <div className="flex flex-col gap-2 pt-1">
+                <button
+                  type="button"
+                  onClick={() => {
+                    setError(null);
+                    setShowWaitlistForm(true);
+                  }}
+                  className="w-full py-3 px-4 bg-white dark:bg-dark-bg hover:bg-slate-100 dark:hover:bg-slate-800 border border-slate-300 dark:border-dark-border text-slate-800 dark:text-slate-200 font-bold text-xs rounded-xl flex items-center justify-center gap-2 transition-all cursor-pointer"
+                >
+                  <BellRing className="w-3.5 h-3.5 text-brand-500" />
+                  <span>Join Standby List</span>
+                </button>
+                <Link
+                  to="/signup"
+                  className="inline-flex items-center justify-center gap-2 px-4 py-2.5 bg-brand-500 hover:bg-brand-400 text-slate-950 font-black text-xs rounded-xl shadow-md transition-all hover:scale-[1.01] active:scale-[0.99]"
+                >
+                  <span>Host Your Own Giveaway</span>
+                  <ArrowRight className="w-3.5 h-3.5 stroke-[2.5]" />
+                </Link>
+              </div>
+            )}
           </div>
         ) : giveawayData.isCancelled ? (
           /* State C: Cancelled */
@@ -471,8 +629,22 @@ export default function PublicClaimPage() {
             </div>
           </div>
         ) : (
-          /* State E: Active Claim Form */
+          /* State E: Active Claim Form (or Standby Waitlist Form) */
           <form onSubmit={handleSubmit} className="space-y-4">
+            {showWaitlistForm && (
+              <div className="p-3.5 rounded-xl bg-amber-500/10 border border-amber-500/25 flex items-center justify-between gap-2 text-xs">
+                <div className="text-amber-700 dark:text-amber-300 font-semibold">
+                  Enter your payout details below to join standby. If a slot reopens, you&apos;ll be paid automatically.
+                </div>
+                <button
+                  type="button"
+                  onClick={() => setShowWaitlistForm(false)}
+                  className="text-[11px] font-bold text-slate-600 dark:text-slate-300 hover:underline shrink-0"
+                >
+                  Cancel
+                </button>
+              </div>
+            )}
             {/* NGN Bank Destination */}
             {giveawayData.currency === 'NGN' && (
               <>
@@ -797,10 +969,12 @@ export default function PublicClaimPage() {
                   {resolving
                     ? 'Verifying Bank Account...'
                     : loading
-                      ? 'Processing Claim...'
-                      : giveawayData.currency === 'AIRTIME'
-                        ? `⚡ Recharge ${formatCurrency(giveawayData.amountPerRecipient, giveawayData.currency)} Now`
-                        : `Claim ${formatCurrency(giveawayData.amountPerRecipient, giveawayData.currency)} Now`}
+                      ? (showWaitlistForm ? 'Joining Standby...' : 'Processing Claim...')
+                      : showWaitlistForm
+                        ? 'Join Standby List'
+                        : giveawayData.currency === 'AIRTIME'
+                          ? `⚡ Recharge ${formatCurrency(giveawayData.nextPrizeAmount || giveawayData.amountPerRecipient, giveawayData.currency)} Now`
+                          : `Claim ${formatCurrency(giveawayData.nextPrizeAmount || giveawayData.amountPerRecipient, giveawayData.currency)} Now`}
                 </span>
                 <ArrowRight className="w-4 h-4 stroke-[2.5] shrink-0" />
               </button>
