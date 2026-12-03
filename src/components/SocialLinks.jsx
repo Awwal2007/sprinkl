@@ -98,6 +98,12 @@ export function SprinklSocialBar({ className = '', showLabels = false }) {
   );
 }
 
+function formatTierAmount(amount, currency) {
+  if (currency === 'USDT') return `$${(amount / 1000000).toLocaleString()} USDT`;
+  if (currency === 'AIRTIME') return `₦${(amount / 100).toLocaleString()} Airtime`;
+  return `₦${(amount / 100).toLocaleString()}`;
+}
+
 /**
  * Share buttons for giving away links across WhatsApp, X, Telegram, and Facebook
  */
@@ -105,6 +111,10 @@ export function SocialShareButtons({
   url,
   title,
   amountText = '',
+  startsAt = null,
+  payoutMode = 'fixed',
+  tiers = [],
+  currency = 'NGN',
   className = '',
   buttonSize = 'md', // 'sm' | 'md'
 }) {
@@ -116,9 +126,36 @@ export function SocialShareButtons({
     ? `${window.location.origin}${url?.startsWith('/') ? url : `/${url}`}`
     : url;
 
-  const shareText = `🎁 ${title || 'Instant Giveaway on Sprinkl'}${
-    amountText ? ` (${amountText})` : ''
-  }! Claim your prize directly to your Nigerian bank account or crypto wallet. First come, first served:`;
+  const isTiered = payoutMode === 'tiered' && Array.isArray(tiers) && tiers.length > 0;
+  const tierSummary = isTiered
+    ? tiers
+        .map((t) => `${t.label}: ${formatTierAmount(t.amount, currency)}`)
+        .join(' | ')
+    : '';
+
+  const isScheduledFuture = Boolean(startsAt && new Date(startsAt).getTime() > Date.now());
+  const dropTimeText = isScheduledFuture
+    ? new Date(startsAt).toLocaleString([], {
+        weekday: 'short',
+        month: 'short',
+        day: 'numeric',
+        hour: 'numeric',
+        minute: '2-digit',
+      })
+    : '';
+
+  const parts = [
+    `🎁 ${title || 'Instant Giveaway on Sprinkl'}${!isTiered && amountText ? ` (${amountText})` : ''}!`,
+  ];
+  if (tierSummary) {
+    parts.push(`🏆 Prize Tiers: ${tierSummary}.`);
+  }
+  if (dropTimeText) {
+    parts.push(`⏰ Drops ${dropTimeText} — set your reminder!`);
+  } else {
+    parts.push('Claim your prize instantly — first come, first served:');
+  }
+  const shareText = parts.join(' ');
 
   const handleCopy = async () => {
     try {

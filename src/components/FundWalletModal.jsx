@@ -14,6 +14,8 @@ export default function FundWalletModal({
   onFunded,
   initialAmount,
   defaultCurrency = 'NGN',
+  returnPath,
+  onBeforeRedirect,
 }) {
   const [currency, setCurrency] = useState(defaultCurrency || 'NGN');
   const [ngnAmount, setNgnAmount] = useState(
@@ -88,10 +90,19 @@ export default function FundWalletModal({
     const onCryptoDepositCompleted = (data) => {
       handleCompletePayment(data?.amount);
     };
+    const onWalletUpdated = (data) => {
+      if (data?.currency === 'NGN' && data?.amount) {
+        handleCompletePayment(data.amount / 100);
+      } else if (typeof onFunded === 'function') {
+        onFunded();
+      }
+    };
 
     socket.on('crypto_deposit_completed', onCryptoDepositCompleted);
+    socket.on('wallet_updated', onWalletUpdated);
     return () => {
       socket.off('crypto_deposit_completed', onCryptoDepositCompleted);
+      socket.off('wallet_updated', onWalletUpdated);
     };
   }, [isOpen, nowpaymentsInvoice, isCompleted]);
 
@@ -402,8 +413,14 @@ export default function FundWalletModal({
                   try {
                     setLoading(true);
                     setMsg(null);
-                    const res = await api.post('/wallet/fund/flw-initialize', { amountNaira: amt });
+                    const res = await api.post('/wallet/fund/flw-initialize', {
+                      amountNaira: amt,
+                      returnPath: returnPath || undefined,
+                    });
                     if (res.data?.paymentLink) {
+                      if (typeof onBeforeRedirect === 'function') {
+                        onBeforeRedirect();
+                      }
                       window.location.href = res.data.paymentLink;
                     } else {
                       setMsg({ type: 'error', text: 'Could not generate payment link' });

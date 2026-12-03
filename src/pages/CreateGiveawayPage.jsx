@@ -1,14 +1,17 @@
-import React, { useState } from 'react';
-import { useNavigate, Link } from 'react-router-dom';
-import { useQuery } from '@tanstack/react-query';
+import React, { useState, useEffect, useCallback } from 'react';
+import { useNavigate, Link, useSearchParams } from 'react-router-dom';
+import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { Gift, ArrowLeft, ArrowRight, ShieldCheck, Wallet, Sparkles, CheckCircle2, ShieldAlert, ArrowUpRight, AlertCircle, CalendarClock, Layers, Plus, Trash2, Trophy } from 'lucide-react';
 import api from '../api/client';
+import socket from '../lib/socket';
 import Navbar from '../components/Navbar';
 import PaymentThresholdModal from '../components/PaymentThresholdModal';
 import FundWalletModal from '../components/FundWalletModal';
 import { useAuthStore } from '../store/useAuthStore';
 import { toast } from '../store/useNotificationStore';
 import SEO from '../components/SEO';
+
+const CREATE_DRAFT_KEY = 'sprinkl_create_giveaway_draft';
 
 const formatOrdinal = (n) => {
   const mod100 = n % 100;
@@ -28,26 +31,81 @@ const toLocalDatetimeInput = (date) => {
 
 export default function CreateGiveawayPage() {
   const navigate = useNavigate();
-  const [currency, setCurrency] = useState('NGN');
-  const [chain, setChain] = useState('TRC20');
-  const [title, setTitle] = useState('');
-  const [description, setDescription] = useState('');
-  const [payoutMode, setPayoutMode] = useState('fixed'); // 'fixed' | 'tiered'
-  const [amountPerRecipient, setAmountPerRecipient] = useState('');
-  const [totalSlots, setTotalSlots] = useState('');
-  const [tiers, setTiers] = useState([
-    { label: '1st Place', slots: '1', amount: '5000' },
-    { label: '2nd–5th Place', slots: '4', amount: '2000' },
-    { label: '6th–10th Place', slots: '5', amount: '500' },
-  ]);
-  const [scheduleEnabled, setScheduleEnabled] = useState(false);
-  const [scheduledStart, setScheduledStart] = useState('');
-  const [restrictFirstTime, setRestrictFirstTime] = useState(false);
-  const [successMsg, setSuccessMsg] = useState('Thank you for claiming! Hope this brightens your day.');
+  const [searchParams, setSearchParams] = useSearchParams();
+  const queryClient = useQueryClient();
+
+  const savedDraft = (() => {
+    try {
+      const raw = sessionStorage.getItem(CREATE_DRAFT_KEY);
+      return raw ? JSON.parse(raw) : null;
+    } catch {
+      return null;
+    }
+  })();
+
+  const [currency, setCurrency] = useState(savedDraft?.currency || 'NGN');
+  const [chain, setChain] = useState(savedDraft?.chain || 'TRC20');
+  const [title, setTitle] = useState(savedDraft?.title || '');
+  const [description, setDescription] = useState(savedDraft?.description || '');
+  const [payoutMode, setPayoutMode] = useState(savedDraft?.payoutMode || 'fixed'); // 'fixed' | 'tiered'
+  const [amountPerRecipient, setAmountPerRecipient] = useState(savedDraft?.amountPerRecipient ?? '');
+  const [totalSlots, setTotalSlots] = useState(savedDraft?.totalSlots ?? '');
+  const [tiers, setTiers] = useState(
+    savedDraft?.tiers?.length
+      ? savedDraft.tiers
+      : [
+          { label: '1st Place', slots: '1', amount: '5000' },
+          { label: '2nd–5th Place', slots: '4', amount: '2000' },
+          { label: '6th–10th Place', slots: '5', amount: '500' },
+        ]
+  );
+  const [scheduleEnabled, setScheduleEnabled] = useState(Boolean(savedDraft?.scheduleEnabled));
+  const [scheduledStart, setScheduledStart] = useState(savedDraft?.scheduledStart || '');
+  const [restrictFirstTime, setRestrictFirstTime] = useState(Boolean(savedDraft?.restrictFirstTime));
+  const [successMsg, setSuccessMsg] = useState(
+    savedDraft?.successMsg || 'Thank you for claiming! Hope this brightens your day.'
+  );
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState(null);
   const [showThresholdModal, setShowThresholdModal] = useState(false);
   const [showFundModal, setShowFundModal] = useState(false);
+
+  const saveGiveawayDraft = useCallback(() => {
+    try {
+      sessionStorage.setItem(
+        CREATE_DRAFT_KEY,
+        JSON.stringify({
+          currency,
+          chain,
+          title,
+          description,
+          payoutMode,
+          amountPerRecipient,
+          totalSlots,
+          tiers,
+          scheduleEnabled,
+          scheduledStart,
+          restrictFirstTime,
+          successMsg,
+        })
+      );
+    } catch {
+      // ignore storage errors
+    }
+  }, [
+    currency,
+    chain,
+    title,
+    description,
+    payoutMode,
+    amountPerRecipient,
+    totalSlots,
+    tiers,
+    scheduleEnabled,
+    scheduledStart,
+    restrictFirstTime,
+    successMsg,
+  ]);
 
   const { data: walletData, refetch: refetchWallet } = useQuery({
     queryKey: ['wallet'],
@@ -56,6 +114,69 @@ export default function CreateGiveawayPage() {
       return res.data;
     },
   });
+
+  // Auto-verify & sync balance when returning from Flutterwave checkout to Create Giveaway
+  useEffect(() => {
+    const txRef = searchParams.get('tx_ref');
+    const transactionId = searchParams.get('transaction_id');
+    const isFunded = searchParams.get('funded');
+
+    if (transactionId || txRef || isFunded) {
+      const verifyAndRestore = async () => {
+        try {
+          if (transactionId || txRef) {
+            await api.post('/wallet/verify-flw-payment', {
+              transactionId: transactionId || undefined,
+              txRef: txRef || undefined,
+            });
+          }
+          await api.post('/wallet/sync-pending').catch(() => {});
+          await refetchWallet();
+          queryClient.invalidateQueries({ queryKey: ['wallet'] });
+          toast.success(
+            'Wallet funded! Your giveaway draft is ready — click Confirm & Create.',
+            'Wallet Funded'
+          );
+        } catch {
+          await api.post('/wallet/sync-pending').catch(() => {});
+          await refetchWallet();
+        } finally {
+          setSearchParams({}, { replace: true });
+        }
+      };
+      verifyAndRestore();
+    }
+  }, [searchParams, refetchWallet, queryClient, setSearchParams]);
+
+  // Real-time balance auto-sync via Socket.IO & silent background check on focus
+  useEffect(() => {
+    const onWalletEvent = () => {
+      refetchWallet();
+      queryClient.invalidateQueries({ queryKey: ['wallet'] });
+    };
+    const onVisibility = () => {
+      if (document.visibilityState === 'visible') {
+        api
+          .post('/wallet/sync-pending')
+          .then((res) => {
+            if (res.data?.creditedCount > 0) {
+              refetchWallet();
+              queryClient.invalidateQueries({ queryKey: ['wallet'] });
+            }
+          })
+          .catch(() => {});
+      }
+    };
+
+    socket.on('wallet_updated', onWalletEvent);
+    socket.on('crypto_deposit_completed', onWalletEvent);
+    document.addEventListener('visibilitychange', onVisibility);
+    return () => {
+      socket.off('wallet_updated', onWalletEvent);
+      socket.off('crypto_deposit_completed', onWalletEvent);
+      document.removeEventListener('visibilitychange', onVisibility);
+    };
+  }, [refetchWallet, queryClient]);
 
   const availableBalance = (currency === 'NGN' || currency === 'AIRTIME')
     ? (walletData?.balances?.NGN?.available || 0) / 100
@@ -271,6 +392,10 @@ export default function CreateGiveawayPage() {
       };
 
       const res = await api.post('/giveaways', payload);
+
+      try {
+        sessionStorage.removeItem(CREATE_DRAFT_KEY);
+      } catch {}
 
       navigate(`/dashboard/giveaway/${res.data.giveaway.id}`);
     } catch (err) {
@@ -1062,8 +1187,10 @@ export default function CreateGiveawayPage() {
         dva={walletData?.dva}
         cryptoAddresses={walletData?.cryptoAddresses}
         kycThreshold={userThresholdNaira}
-        initialAmount={totalCost}
-        defaultCurrency={currency}
+        initialAmount={Math.max(0, totalCost - availableBalance) || totalCost}
+        defaultCurrency={currency === 'AIRTIME' ? 'NGN' : currency}
+        returnPath="/dashboard/create"
+        onBeforeRedirect={saveGiveawayDraft}
         onFunded={() => {
           refetchWallet();
           setShowFundModal(false);

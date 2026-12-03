@@ -412,6 +412,10 @@ export default function GiveawayDetailPage() {
         publicUrl={publicUrl}
         title={giveaway.title}
         amountText={formatCurrency(giveaway.amountPerRecipient, giveaway.currency)}
+        startsAt={giveaway.startsAt}
+        payoutMode={giveaway.payoutMode}
+        tiers={giveaway.tiers}
+        currency={giveaway.currency}
       />
     </div>
   );

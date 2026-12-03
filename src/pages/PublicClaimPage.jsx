@@ -995,6 +995,10 @@ export default function PublicClaimPage() {
               url={`/g/${slug}`}
               title={giveawayData.title}
               amountText={formatCurrency(giveawayData.amountPerRecipient, giveawayData.currency)}
+              startsAt={giveawayData.startsAt}
+              payoutMode={giveawayData.payoutMode}
+              tiers={giveawayData.tiers}
+              currency={giveawayData.currency}
               buttonSize="sm"
             />
           </div>

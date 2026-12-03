@@ -3,7 +3,17 @@ import { X, Copy, Check, Share2, ExternalLink, Download } from 'lucide-react';
 import { QRCodeSVG } from 'qrcode.react';
 import { SocialShareButtons } from './SocialLinks';
 
-export default function ShareModal({ isOpen, onClose, publicUrl, title, amountText = '' }) {
+export default function ShareModal({
+  isOpen,
+  onClose,
+  publicUrl,
+  title,
+  amountText = '',
+  startsAt = null,
+  payoutMode = 'fixed',
+  tiers = [],
+  currency = 'NGN',
+}) {
   const [copied, setCopied] = useState(false);
   const [downloaded, setDownloaded] = useState(false);
   const qrRef = useRef(null);
@@ -117,6 +127,10 @@ export default function ShareModal({ isOpen, onClose, publicUrl, title, amountTe
             url={publicUrl}
             title={title}
             amountText={amountText}
+            startsAt={startsAt}
+            payoutMode={payoutMode}
+            tiers={tiers}
+            currency={currency}
             buttonSize="sm"
           />
         </div>

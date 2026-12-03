@@ -25,6 +25,7 @@ import StatusBadge from '../components/StatusBadge';
 import { TableSkeleton, MobileCardSkeleton, GiveawayCardSkeleton } from '../components/TableSkeleton';
 import { toast, confirmDialog } from '../store/useNotificationStore';
 import { useAuthStore } from '../store/useAuthStore';
+import socket from '../lib/socket';
 import SEO from '../components/SEO';
 
 export default function DashboardPage() {
@@ -60,22 +61,29 @@ export default function DashboardPage() {
 
   // Auto-verify payment on redirect from Flutterwave / payment gateways
   useEffect(() => {
-    const status = searchParams.get('status');
     const txRef = searchParams.get('tx_ref');
     const transactionId = searchParams.get('transaction_id');
     const isFunded = searchParams.get('funded');
 
-    if (transactionId || txRef || (status === 'successful' && isFunded)) {
+    if (transactionId || txRef || isFunded) {
       const verifyDeposit = async () => {
         try {
-          const res = await api.post('/wallet/verify-flw-payment', {
-            transactionId: transactionId || undefined,
-            txRef: txRef || undefined,
-          });
-          toast.success(res.data.message || 'Deposit confirmed and wallet balance updated!', 'Wallet Funded');
+          if (transactionId || txRef) {
+            const res = await api.post('/wallet/verify-flw-payment', {
+              transactionId: transactionId || undefined,
+              txRef: txRef || undefined,
+            });
+            toast.success(res.data.message || 'Deposit confirmed and wallet balance updated!', 'Wallet Funded');
+          }
+          // Always also run sync-pending to catch any DVA/crypto/delayed deposits automatically
+          const syncRes = await api.post('/wallet/sync-pending').catch(() => null);
+          if (!transactionId && !txRef && syncRes?.data?.creditedCount > 0) {
+            toast.success(syncRes.data.message || 'Deposit confirmed and wallet balance updated!', 'Wallet Funded');
+          }
           queryClient.invalidateQueries({ queryKey: ['wallet'] });
         } catch (err) {
-          // If already processed or error, refresh anyway
+          // Fallback to sync-pending + refresh
+          await api.post('/wallet/sync-pending').catch(() => {});
           queryClient.invalidateQueries({ queryKey: ['wallet'] });
         } finally {
           setSearchParams({}, { replace: true });
@@ -85,6 +93,50 @@ export default function DashboardPage() {
       verifyDeposit();
     }
   }, [searchParams]);
+
+  // Real-time Socket.IO balance auto-sync + silent background sync on mount & tab focus
+  useEffect(() => {
+    let lastSilentSync = 0;
+
+    const runSilentSync = async () => {
+      const now = Date.now();
+      if (now - lastSilentSync < 15_000) return;
+      lastSilentSync = now;
+      try {
+        const res = await api.post('/wallet/sync-pending');
+        if (res.data?.creditedCount > 0) {
+          toast.success(res.data.message || 'Deposit confirmed and wallet balance updated!', 'Wallet Funded');
+          queryClient.invalidateQueries({ queryKey: ['wallet'] });
+          queryClient.invalidateQueries({ queryKey: ['giveaways'] });
+        }
+      } catch {
+        // Silent background sync
+      }
+    };
+
+    const onWalletEvent = () => {
+      queryClient.invalidateQueries({ queryKey: ['wallet'] });
+    };
+
+    const onVisibility = () => {
+      if (document.visibilityState === 'visible') {
+        runSilentSync();
+      }
+    };
+
+    // Run once silently on dashboard load to pick up any completed deposits automatically
+    runSilentSync();
+
+    socket.on('wallet_updated', onWalletEvent);
+    socket.on('crypto_deposit_completed', onWalletEvent);
+    document.addEventListener('visibilitychange', onVisibility);
+
+    return () => {
+      socket.off('wallet_updated', onWalletEvent);
+      socket.off('crypto_deposit_completed', onWalletEvent);
+      document.removeEventListener('visibilitychange', onVisibility);
+    };
+  }, [queryClient]);
 
   const handleManualSync = async () => {
     try {
@@ -437,7 +489,17 @@ export default function DashboardPage() {
                                 </button>
                               )}
                               <button
-                                onClick={() => setShareData({ publicUrl, title: g.title })}
+                                onClick={() =>
+                                  setShareData({
+                                    publicUrl,
+                                    title: g.title,
+                                    amountText: formatCurrency(g.amountPerRecipient, g.currency),
+                                    startsAt: g.startsAt,
+                                    payoutMode: g.payoutMode,
+                                    tiers: g.tiers,
+                                    currency: g.currency,
+                                  })
+                                }
                                 className="flex-1 sm:flex-initial px-3.5 py-1.5 bg-slate-200 dark:bg-slate-800 hover:bg-slate-300 dark:hover:bg-slate-700 text-xs font-semibold text-slate-800 dark:text-slate-200 rounded-lg flex items-center justify-center gap-1 transition-colors"
                               >
                                 <Share2 className="w-3.5 h-3.5" />
@@ -847,6 +909,11 @@ export default function DashboardPage() {
           onClose={() => setShareData(null)}
           publicUrl={shareData.publicUrl}
           title={shareData.title}
+          amountText={shareData.amountText}
+          startsAt={shareData.startsAt}
+          payoutMode={shareData.payoutMode}
+          tiers={shareData.tiers}
+          currency={shareData.currency}
         />
       )}
     </div>
