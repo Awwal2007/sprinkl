@@ -45,6 +45,7 @@ import StatusBadge from '../components/StatusBadge';
 import TableSkeleton, { MobileCardSkeleton } from '../components/TableSkeleton';
 import AdminPwaInstallsTab from '../components/AdminPwaInstallsTab';
 import AdminFeedbackTab from '../components/AdminFeedbackTab';
+import AdminAnnouncementsTab from '../components/AdminAnnouncementsTab';
 import { toast, confirmDialog } from '../store/useNotificationStore';
 import { useAuthStore } from '../store/useAuthStore';
 import socket, { joinAdminRoom } from '../lib/socket';
@@ -658,6 +659,11 @@ export default function AdminDashboardPage() {
               label: 'Testimonials',
               icon: MessageSquare,
               badge: feedbackBadgeData?.stats?.pendingCount || 0,
+            },
+            {
+              id: 'announcements',
+              label: 'Push & Emails',
+              icon: Send,
             },
           ].map((tab) => {
             const Icon = tab.icon;
@@ -2516,6 +2522,9 @@ export default function AdminDashboardPage() {
 
         {/* ─── TAB: FEEDBACK & TESTIMONIALS MODERATION ─── */}
         {activeTab === 'testimonials' && <AdminFeedbackTab />}
+
+        {/* ─── TAB: PUSH NOTIFICATIONS & FEATURE EMAILS ─── */}
+        {activeTab === 'announcements' && <AdminAnnouncementsTab />}
       </main>
 
       {/* ─── ADD ADMINISTRATOR MODAL ─── */}

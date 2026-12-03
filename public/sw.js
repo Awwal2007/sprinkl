@@ -1,5 +1,5 @@
 /* Sprinkl Production Service Worker */
-const CACHE_NAME = 'sprinkl-pwa-v2';
+const CACHE_NAME = 'sprinkl-pwa-v3';
 const OFFLINE_URL = '/offline.html';
 
 const PRECACHE_ASSETS = [
@@ -99,4 +99,71 @@ self.addEventListener('fetch', (event) => {
       })
     );
   }
+});
+
+/* ─── Web Push & Installed PWA App Notifications ─── */
+self.addEventListener('push', (event) => {
+  let data = {
+    title: 'Sprinkl Notification',
+    body: 'You have a new update on Sprinkl.',
+    url: '/dashboard',
+    tag: 'sprinkl-notification',
+    icon: '/favicon-192x192.png',
+    badge: '/favicon-192x192.png',
+  };
+
+  if (event.data) {
+    try {
+      const parsed = event.data.json();
+      data = { ...data, ...parsed };
+    } catch {
+      data.body = event.data.text() || data.body;
+    }
+  }
+
+  const options = {
+    body: data.body,
+    icon: data.icon || '/favicon-192x192.png',
+    badge: data.badge || '/favicon-192x192.png',
+    tag: data.tag || 'sprinkl-notification',
+    vibrate: [150, 75, 150],
+    renotify: true,
+    data: { url: data.url || '/dashboard' },
+  };
+
+  event.waitUntil(
+    Promise.all([
+      self.registration.showNotification(data.title, options),
+      self.navigator && typeof self.navigator.setAppBadge === 'function'
+        ? self.navigator.setAppBadge(1).catch(() => {})
+        : Promise.resolve(),
+    ])
+  );
+});
+
+self.addEventListener('notificationclick', (event) => {
+  event.notification.close();
+
+  const targetUrl = event.notification?.data?.url || '/dashboard';
+  const fullUrl = new URL(targetUrl, self.location.origin).href;
+
+  event.waitUntil(
+    Promise.all([
+      self.navigator && typeof self.navigator.clearAppBadge === 'function'
+        ? self.navigator.clearAppBadge().catch(() => {})
+        : Promise.resolve(),
+      self.clients.matchAll({ type: 'window', includeUncontrolled: true }).then((clientList) => {
+        for (const client of clientList) {
+          if (client.url.startsWith(self.location.origin) && 'focus' in client) {
+            client.navigate(fullUrl).catch(() => {});
+            return client.focus();
+          }
+        }
+        if (self.clients.openWindow) {
+          return self.clients.openWindow(fullUrl);
+        }
+        return undefined;
+      }),
+    ])
+  );
 });

@@ -19,6 +19,7 @@ import PwaInstallPrompt from './components/PwaInstallPrompt';
 import { useAuthStore } from './store/useAuthStore';
 import { usePwaStore } from './store/usePwaStore';
 import { identifyUser, pingUser } from './lib/socket';
+import { syncPushSubscriptionIfGranted, clearPwaAppBadge } from './lib/pushNotifications';
 import api from './api/client';
 
 function isTokenValid(token) {
@@ -161,6 +162,9 @@ export default function App() {
       pwaState.trackInstallEvent('standalone_launch', 'sync');
     }
 
+    // Sync Web Push / PWA notification subscription with authenticated user/admin & clear app badge
+    syncPushSubscriptionIfGranted();
+
     // Periodic heartbeat every 60s
     const timer = setInterval(() => {
       pingUser();
@@ -169,6 +173,18 @@ export default function App() {
 
     return () => clearInterval(timer);
   }, [token, user?.id, user?._id]);
+
+  // Clear PWA app icon badge whenever user returns to the app
+  React.useEffect(() => {
+    clearPwaAppBadge();
+    const handleVisibility = () => {
+      if (document.visibilityState === 'visible') {
+        clearPwaAppBadge();
+      }
+    };
+    document.addEventListener('visibilitychange', handleVisibility);
+    return () => document.removeEventListener('visibilitychange', handleVisibility);
+  }, []);
 
   return (
     <>

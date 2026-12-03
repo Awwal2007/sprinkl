@@ -1,4 +1,4 @@
-import React, { useState } from 'react';
+import React, { useState, useEffect } from 'react';
 import { Link, useNavigate } from 'react-router-dom';
 import {
   User,
@@ -18,6 +18,9 @@ import {
   Sun,
   Moon,
   Monitor,
+  Bell,
+  BellOff,
+  Smartphone,
 } from 'lucide-react';
 import Navbar from '../components/Navbar';
 import PaymentThresholdModal from '../components/PaymentThresholdModal';
@@ -26,9 +29,14 @@ import { useAuthStore } from '../store/useAuthStore';
 import { useThemeStore } from '../store/useThemeStore';
 import { toast } from '../store/useNotificationStore';
 import SEO from '../components/SEO';
+import {
+  getPushStatus,
+  subscribeToPush,
+  unsubscribeFromPush,
+} from '../lib/pushNotifications';
 
 // Tab IDs
-const TABS = ['profile', 'security', 'appearance'];
+const TABS = ['profile', 'security', 'notifications', 'appearance'];
 
 function TabButton({ id, activeTab, setActiveTab, icon: Icon, label }) {
   const active = activeTab === id;
@@ -69,6 +77,45 @@ export default function SettingsPage() {
   const [showConfirm, setShowConfirm] = useState(false);
   const [passwordLoading, setPasswordLoading] = useState(false);
   const [showThresholdModal, setShowThresholdModal] = useState(false);
+
+  // Push / PWA notifications state
+  const [pushState, setPushState] = useState({
+    loading: true,
+    supported: false,
+    permission: 'default',
+    subscribed: false,
+    serverEnabled: false,
+  });
+  const [pushBusy, setPushBusy] = useState(false);
+
+  useEffect(() => {
+    let active = true;
+    getPushStatus().then((status) => {
+      if (active) setPushState({ loading: false, ...status });
+    });
+    return () => {
+      active = false;
+    };
+  }, []);
+
+  const handleTogglePush = async () => {
+    setPushBusy(true);
+    try {
+      if (pushState.subscribed) {
+        await unsubscribeFromPush();
+        toast.info('Push & PWA app notifications disabled for this device.', 'Notifications Off');
+      } else {
+        await subscribeToPush();
+        toast.success('Push & PWA app notifications enabled on this device!', 'Notifications Active');
+      }
+      const next = await getPushStatus();
+      setPushState({ loading: false, ...next });
+    } catch (err) {
+      toast.error(err.message || 'Could not update push notifications', 'Notification Error');
+    } finally {
+      setPushBusy(false);
+    }
+  };
 
   const handleSaveProfile = async (e) => {
     e.preventDefault();
@@ -194,6 +241,7 @@ export default function SettingsPage() {
             <div className="bg-white dark:bg-dark-card border border-slate-200 dark:border-dark-border rounded-2xl p-3 space-y-1">
               <TabButton id="profile" activeTab={activeTab} setActiveTab={setActiveTab} icon={User} label="Profile" />
               <TabButton id="security" activeTab={activeTab} setActiveTab={setActiveTab} icon={KeyRound} label="Security" />
+              <TabButton id="notifications" activeTab={activeTab} setActiveTab={setActiveTab} icon={Bell} label="Notifications" />
               <TabButton id="appearance" activeTab={activeTab} setActiveTab={setActiveTab} icon={Sun} label="Appearance" />
               <div className="pt-1 border-t border-slate-200 dark:border-dark-border mt-1">
                 <Link
@@ -508,6 +556,80 @@ export default function SettingsPage() {
                       Sign Out of All Devices
                     </button>
                   </div>
+                </div>
+              </div>
+            )}
+
+            {/* ── Notifications Tab ── */}
+            {activeTab === 'notifications' && (
+              <div className="bg-white dark:bg-dark-card border border-slate-200 dark:border-dark-border rounded-2xl overflow-hidden">
+                <div className="px-6 py-4 border-b border-slate-200 dark:border-dark-border flex items-center gap-2">
+                  <Bell className="w-4 h-4 text-brand-500" />
+                  <h2 className="font-bold text-slate-900 dark:text-white text-sm">Push &amp; PWA App Notifications</h2>
+                </div>
+
+                <div className="p-6 space-y-5">
+                  <div className="p-4 sm:p-5 rounded-2xl bg-slate-50 dark:bg-dark-bg border border-slate-200 dark:border-dark-border flex flex-col sm:flex-row sm:items-center justify-between gap-4">
+                    <div className="space-y-1">
+                      <div className="flex items-center gap-2">
+                        <span className="text-sm font-bold text-slate-900 dark:text-white">
+                          Instant Device &amp; PWA Push Alerts
+                        </span>
+                        {pushState.subscribed && (
+                          <span className="text-[10px] font-extrabold uppercase px-2 py-0.5 rounded-full bg-emerald-500/15 text-emerald-600 dark:text-emerald-400 border border-emerald-500/30">
+                            Enabled
+                          </span>
+                        )}
+                      </div>
+                      <p className="text-xs text-slate-500 dark:text-dark-muted leading-relaxed max-w-md">
+                        Receive real-time alerts on your phone, desktop, or installed Sprinkl PWA app when your giveaways complete, new features launch, or important updates arrive.
+                      </p>
+                    </div>
+
+                    <button
+                      type="button"
+                      disabled={pushState.loading || pushBusy || !pushState.supported || !pushState.serverEnabled}
+                      onClick={handleTogglePush}
+                      className={`px-4 py-2.5 rounded-xl text-xs font-extrabold flex items-center justify-center gap-2 transition-all shrink-0 disabled:opacity-50 cursor-pointer ${
+                        pushState.subscribed
+                          ? 'bg-rose-500/10 hover:bg-rose-500/20 text-rose-600 dark:text-rose-400 border border-rose-500/25'
+                          : 'bg-brand-500 hover:bg-brand-400 text-slate-950 shadow-md shadow-brand-500/20'
+                      }`}
+                    >
+                      {pushState.subscribed ? (
+                        <>
+                          <BellOff className="w-4 h-4" />
+                          <span>{pushBusy ? 'Updating...' : 'Disable Notifications'}</span>
+                        </>
+                      ) : (
+                        <>
+                          <Bell className="w-4 h-4" />
+                          <span>{pushBusy ? 'Enabling...' : 'Enable Notifications'}</span>
+                        </>
+                      )}
+                    </button>
+                  </div>
+
+                  {!pushState.loading && !pushState.supported && (
+                    <div className="p-4 rounded-xl bg-amber-500/10 border border-amber-500/25 text-amber-700 dark:text-amber-300 text-xs flex items-start gap-2.5">
+                      <Smartphone className="w-4 h-4 shrink-0 mt-0.5" />
+                      <span>
+                        On iPhone / iPad, install Sprinkl to your Home Screen first (Share &rarr; Add to Home Screen), then open the installed app to enable native PWA push notifications.
+                      </span>
+                    </div>
+                  )}
+
+                  {!pushState.loading && pushState.supported && !pushState.serverEnabled && (
+                    <div className="p-4 rounded-xl bg-slate-100 dark:bg-slate-800/60 border border-slate-200 dark:border-dark-border text-slate-600 dark:text-slate-300 text-xs">
+                      Web Push is currently being initialized on the server. Check back shortly.
+                    </div>
+                  )}
+
+                  {pushState.permission === 'denied' && (
+                    <div className="p-4 rounded-xl bg-rose-500/10 border border-rose-500/25 text-rose-600 dark:text-rose-400 text-xs">
+                      Notifications are currently blocked in your browser or OS settings. To enable them, click the lock icon in your address bar (or open your phone&apos;s app notification settings) and allow notifications for Sprinkl.
+                    </div>
+                  )}
                 </div>
               </div>
             )}
