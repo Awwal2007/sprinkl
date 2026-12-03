@@ -16,10 +16,12 @@ import PrivacyPolicyPage from './pages/PrivacyPolicyPage';
 import NotificationCenter from './components/NotificationCenter';
 import SupportChatWidget from './components/SupportChatWidget';
 import PwaInstallPrompt from './components/PwaInstallPrompt';
+import PushNotificationPrompt from './components/PushNotificationPrompt';
 import { useAuthStore } from './store/useAuthStore';
 import { usePwaStore } from './store/usePwaStore';
 import { identifyUser, pingUser } from './lib/socket';
 import { syncPushSubscriptionIfGranted, clearPwaAppBadge } from './lib/pushNotifications';
+import { buildLoginUrl } from './lib/redirect';
 import api from './api/client';
 
 function isTokenValid(token) {
@@ -38,39 +40,43 @@ function isTokenValid(token) {
 }
 
 function ProtectedRoute({ children }) {
+  const location = useLocation();
   const token = useAuthStore((state) => state.accessToken);
   const refreshToken = useAuthStore((state) => state.refreshToken);
   const user = useAuthStore((state) => state.user);
   const logout = useAuthStore((state) => state.logout);
 
+  const intended = `${location.pathname}${location.search}${location.hash}`;
+
   if (!token) {
-    return <Navigate to="/login" replace />;
+    return <Navigate to={buildLoginUrl(intended)} replace />;
   }
 
   // If token is expired and no refresh token is present, auto logout immediately
   if (!isTokenValid(token) && !refreshToken) {
     logout();
-    return <Navigate to="/login?expired=true" replace />;
+    return <Navigate to={buildLoginUrl(intended, { expired: true })} replace />;
   }
 
   // If user is not verified, require verification before allowing access
   if (user && user.emailVerified === false) {
     logout();
-    return <Navigate to="/login" replace />;
+    return <Navigate to={buildLoginUrl(intended)} replace />;
   }
 
   return children;
 }
 
 function AdminRoute({ children }) {
+  const location = useLocation();
   const token = useAuthStore((state) => state.accessToken);
-  const [authStatus, setAuthStatus] = React.useState('checking'); // 'checking' | 'authorized' | 'unauthorized'
+  const [authStatus, setAuthStatus] = React.useState('checking'); // 'checking' | 'authorized' | 'unauthorized' | 'unauthenticated'
 
   React.useEffect(() => {
     let isMounted = true;
 
     if (!token) {
-      setAuthStatus('unauthorized');
+      setAuthStatus('unauthenticated');
       return;
     }
 
@@ -110,7 +116,13 @@ function AdminRoute({ children }) {
     );
   }
 
-  // If not a verified admin, immediately kick out and redirect to homepage ('/')
+  // If logged out, redirect to login while preserving ?link= so admin lands back on the intended admin tab
+  if (authStatus === 'unauthenticated') {
+    const intended = `${location.pathname}${location.search}${location.hash}`;
+    return <Navigate to={buildLoginUrl(intended)} replace />;
+  }
+
+  // If logged in as non-admin, immediately kick out and redirect to homepage ('/')
   if (authStatus !== 'authorized') {
     return <Navigate to="/" replace />;
   }
@@ -191,6 +203,7 @@ export default function App() {
       <NotificationCenter />
       <SupportChatWidget />
       <PwaInstallPrompt />
+      <PushNotificationPrompt />
       <Routes>
         <Route path="/" element={<HomeEntryRoute />} />
       <Route path="/login" element={<LoginPage />} />

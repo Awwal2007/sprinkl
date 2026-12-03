@@ -1,10 +1,11 @@
 import React, { useState, useEffect, useRef } from 'react';
-import { Link, useNavigate } from 'react-router-dom';
+import { Link, useNavigate, useLocation } from 'react-router-dom';
 import { Lock, Mail, ArrowRight, Eye, EyeOff, AlertCircle, Sun, Moon, ShieldCheck, RefreshCw, ArrowLeft } from 'lucide-react';
 import api from '../api/client';
 import { useAuthStore } from '../store/useAuthStore';
 import { useThemeStore } from '../store/useThemeStore';
 import { toast } from '../store/useNotificationStore';
+import { getSafeRedirectLink } from '../lib/redirect';
 import SEO from '../components/SEO';
 
 export default function LoginPage() {
@@ -27,6 +28,17 @@ export default function LoginPage() {
   const setAuth = useAuthStore((state) => state.setAuth);
   const { resolvedTheme, toggleTheme } = useThemeStore();
   const navigate = useNavigate();
+  const location = useLocation();
+
+  const navigateAfterLogin = (userObj) => {
+    const redirectLink = getSafeRedirectLink(location.search);
+    const isAdmin = userObj?.role === 'admin';
+    if (redirectLink && (!redirectLink.startsWith('/admin') || isAdmin)) {
+      navigate(redirectLink, { replace: true });
+      return;
+    }
+    navigate(isAdmin ? '/admin' : '/dashboard', { replace: true });
+  };
 
   useEffect(() => {
     if (typeof window !== 'undefined' && window.location.search.includes('expired=true')) {
@@ -76,11 +88,7 @@ export default function LoginPage() {
       setAuth(res.data.user, res.data.accessToken, res.data.refreshToken);
       const userName = res.data.user?.fullName || res.data.user?.email?.split('@')[0] || 'Host';
       toast.success(`Welcome back, ${userName}! Signed in successfully.`, 'Signed In');
-      if (res.data.user?.role === 'admin') {
-        navigate('/admin');
-      } else {
-        navigate('/dashboard');
-      }
+      navigateAfterLogin(res.data.user);
     } catch (err) {
       const errMsg = err.response?.data?.error || 'Login failed. Please check credentials.';
       const isUnverified = err.response?.status === 403 && err.response?.data?.emailVerified === false;
@@ -162,11 +170,7 @@ export default function LoginPage() {
       setAuth(res.data.user, res.data.accessToken, res.data.refreshToken);
       const userName = res.data.user?.fullName || res.data.user?.email?.split('@')[0] || 'Host';
       toast.success(`Welcome back, ${userName}! Signed in successfully.`, 'Signed In');
-      if (res.data.user?.role === 'admin') {
-        navigate('/admin');
-      } else {
-        navigate('/dashboard');
-      }
+      navigateAfterLogin(res.data.user);
     } catch (err) {
       const errMsg = err.response?.data?.error || 'Invalid or expired verification code.';
       setError(errMsg);

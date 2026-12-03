@@ -64,7 +64,12 @@ api.interceptors.response.use(
           const path = window.location.pathname;
           const isPublic = path === '/login' || path === '/signup' || path === '/' || path.startsWith('/g/');
           if (!isPublic && !window.location.search.includes('expired=true')) {
-            window.location.href = '/login?expired=true';
+            const intended = `${window.location.pathname}${window.location.search}${window.location.hash}`;
+            const params = new URLSearchParams({ expired: 'true' });
+            if (intended.startsWith('/') && !intended.startsWith('//')) {
+              params.set('link', intended);
+            }
+            window.location.href = `/login?${params.toString()}`;
           }
         }
       };

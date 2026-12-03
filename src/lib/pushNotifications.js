@@ -26,6 +26,17 @@ export function clearPwaAppBadge() {
   }
 }
 
+async function getActiveServiceWorkerRegistration() {
+  // Always ensure /sw.js is registered & updated (critical for installed mobile PWAs)
+  let reg = await navigator.serviceWorker.getRegistration('/');
+  if (!reg) {
+    reg = await navigator.serviceWorker.register('/sw.js', { scope: '/' });
+  } else {
+    reg.update().catch(() => {});
+  }
+  return navigator.serviceWorker.ready;
+}
+
 export async function getPushStatus() {
   if (!isPushSupported()) {
     return { supported: false, permission: 'unsupported', subscribed: false, serverEnabled: false };
@@ -41,7 +52,7 @@ export async function getPushStatus() {
 
   let subscribed = false;
   try {
-    const registration = await navigator.serviceWorker.ready;
+    const registration = await getActiveServiceWorkerRegistration();
     const sub = await registration.pushManager.getSubscription();
     subscribed = Boolean(sub);
   } catch {
@@ -61,12 +72,14 @@ export async function subscribeToPush() {
     throw new Error('Push notifications are not supported on this browser/device.');
   }
 
-  const { data } = await api.get('/push/vapid-public-key');
-  if (!data?.enabled || !data?.publicKey) {
-    throw new Error('Push notifications are not configured on the server yet.');
-  }
+  // CRITICAL FOR iOS & ANDROID PWAs:
+  // Request notification permission IMMEDIATELY inside the user's click/tap gesture
+  // BEFORE any async network call, otherwise iOS Safari drops the user gesture and fails.
+  const permission =
+    Notification.permission === 'granted'
+      ? 'granted'
+      : await Notification.requestPermission();
 
-  const permission = await Notification.requestPermission();
   if (permission !== 'granted') {
     throw new Error(
       permission === 'denied'
@@ -75,7 +88,12 @@ export async function subscribeToPush() {
     );
   }
 
-  const registration = await navigator.serviceWorker.ready;
+  const { data } = await api.get('/push/vapid-public-key');
+  if (!data?.enabled || !data?.publicKey) {
+    throw new Error('Push notifications are not configured on the server yet.');
+  }
+
+  const registration = await getActiveServiceWorkerRegistration();
   let subscription = await registration.pushManager.getSubscription();
   if (!subscription) {
     subscription = await registration.pushManager.subscribe({
@@ -85,6 +103,10 @@ export async function subscribeToPush() {
   }
 
   const json = subscription.toJSON();
+  if (!json?.endpoint || !json?.keys?.p256dh || !json?.keys?.auth) {
+    throw new Error('Browser returned an incomplete push subscription. Please reload the app and try again.');
+  }
+
   await api.post('/push/subscribe', {
     endpoint: json.endpoint,
     keys: json.keys,
@@ -95,7 +117,7 @@ export async function subscribeToPush() {
 
 export async function unsubscribeFromPush() {
   if (!isPushSupported()) return;
-  const registration = await navigator.serviceWorker.ready;
+  const registration = await getActiveServiceWorkerRegistration();
   const subscription = await registration.pushManager.getSubscription();
   if (subscription) {
     const endpoint = subscription.endpoint;
@@ -113,14 +135,16 @@ export async function syncPushSubscriptionIfGranted() {
   clearPwaAppBadge();
   if (!isPushSupported() || Notification.permission !== 'granted') return;
   try {
-    const registration = await navigator.serviceWorker.ready;
+    const registration = await getActiveServiceWorkerRegistration();
     const subscription = await registration.pushManager.getSubscription();
     if (subscription) {
       const json = subscription.toJSON();
-      await api.post('/push/subscribe', {
-        endpoint: json.endpoint,
-        keys: json.keys,
-      });
+      if (json?.endpoint && json?.keys?.p256dh && json?.keys?.auth) {
+        await api.post('/push/subscribe', {
+          endpoint: json.endpoint,
+          keys: json.keys,
+        });
+      }
     }
   } catch {
     // Silent background sync

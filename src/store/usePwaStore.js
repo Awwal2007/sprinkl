@@ -139,12 +139,12 @@ export const usePwaStore = create((set, get) => ({
       });
     }
 
-    // Register Service Worker
+    // Register Service Worker (handle both pre-load and already-loaded documents)
     if (
       'serviceWorker' in navigator &&
       (window.location.protocol === 'https:' || window.location.hostname === 'localhost')
     ) {
-      window.addEventListener('load', () => {
+      const registerSw = () => {
         navigator.serviceWorker
           .register('/sw.js', { scope: '/' })
           .then((registration) => {
@@ -153,7 +153,13 @@ export const usePwaStore = create((set, get) => ({
           .catch(() => {
             // Silent fail if SW registration is blocked by browser privacy mode
           });
-      });
+      };
+
+      if (document.readyState === 'complete') {
+        registerSw();
+      } else {
+        window.addEventListener('load', registerSw, { once: true });
+      }
     }
   },
 
