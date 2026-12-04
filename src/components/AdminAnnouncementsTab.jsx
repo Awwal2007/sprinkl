@@ -13,6 +13,7 @@ import {
   Users,
   RefreshCw,
   FlaskConical,
+  Sun,
 } from 'lucide-react';
 import api from '../api/client';
 import { toast, confirmDialog } from '../store/useNotificationStore';
@@ -32,6 +33,48 @@ export default function AdminAnnouncementsTab() {
 
   const [myPush, setMyPush] = useState({ supported: false, subscribed: false, serverEnabled: false });
   const [enablingMyPush, setEnablingMyPush] = useState(false);
+  const [morningIndex, setMorningIndex] = useState(0);
+
+  const MORNING_TEMPLATES = [
+    {
+      subject: '☀️ Good Morning from Sprinkl!',
+      headline: '☀️ Good Morning! Ready to Make Someone Smile?',
+      body: 'Start the day with good energy — launch a quick cash, airtime, or USDT drop for your community in seconds on Sprinkl!',
+      ctaUrl: '/dashboard/create',
+    },
+    {
+      subject: '🌅 Rise & Shine on Sprinkl!',
+      headline: '🌅 Rise & Shine! Time to Sprinkl Some Joy',
+      body: 'A little giveaway goes a long way. Schedule a drop for later today or reward your fastest supporters with Prize Tiers!',
+      ctaUrl: '/dashboard/create',
+    },
+    {
+      subject: '☕ Morning Boost from Sprinkl',
+      headline: '☕ Good Morning! Your Audience Is Waiting',
+      body: 'Boost engagement this morning with an instant NGN bank transfer, VTU airtime, or USDT drop — zero double-claims guaranteed.',
+      ctaUrl: '/dashboard',
+    },
+    {
+      subject: '✨ Fresh Day, Fresh Drops on Sprinkl',
+      headline: '✨ New Day, New Drops on Sprinkl!',
+      body: 'Check your host dashboard, top up your wallet, or schedule today’s giveaway with a live countdown timer.',
+      ctaUrl: '/dashboard',
+    },
+  ];
+
+  const handleLoadMorningPreset = () => {
+    const tpl = MORNING_TEMPLATES[morningIndex % MORNING_TEMPLATES.length];
+    setMorningIndex((prev) => (prev + 1) % MORNING_TEMPLATES.length);
+    setChannels('push');
+    setBadge('Good Morning');
+    setSubject(tpl.subject);
+    setHeadline(tpl.headline);
+    setBody(tpl.body);
+    setHighlights(['']);
+    setCtaText('Open Sprinkl');
+    setCtaUrl(tpl.ctaUrl);
+    toast.info('Loaded Morning Push template (click again to cycle messages).', 'Morning Push Ready');
+  };
 
   const { data: statsData, isFetching, refetch } = useQuery({
     queryKey: ['adminPushStats'],
@@ -236,15 +279,26 @@ export default function AdminAnnouncementsTab() {
         <div className="flex flex-wrap items-center justify-between gap-2 pb-4 border-b border-gray-100 dark:border-dark-border/60">
           <div className="flex items-center gap-2">
             <Sparkles className="w-4 h-4 text-brand-500" />
-            <h3 className="text-sm font-black text-gray-950 dark:text-white">Compose Feature Announcement</h3>
+            <h3 className="text-sm font-black text-gray-950 dark:text-white">Compose Announcement</h3>
           </div>
-          <button
-            type="button"
-            onClick={handleLoadLatestPreset}
-            className="text-xs font-bold text-brand-600 dark:text-brand-400 hover:underline cursor-pointer"
-          >
-            Load Latest Features Template
-          </button>
+          <div className="flex flex-wrap items-center gap-2">
+            <button
+              type="button"
+              onClick={handleLoadMorningPreset}
+              className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-amber-500/10 hover:bg-amber-500/20 border border-amber-500/30 text-amber-600 dark:text-amber-400 text-xs font-bold transition-colors cursor-pointer"
+            >
+              <Sun className="w-3.5 h-3.5" />
+              <span>Morning Push Template</span>
+            </button>
+            <button
+              type="button"
+              onClick={handleLoadLatestPreset}
+              className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-brand-500/10 hover:bg-brand-500/20 border border-brand-500/30 text-brand-700 dark:text-brand-400 text-xs font-bold transition-colors cursor-pointer"
+            >
+              <Sparkles className="w-3.5 h-3.5" />
+              <span>Latest Features Template</span>
+            </button>
+          </div>
         </div>
 
         {/* Channel Picker */}
